@@ -1,0 +1,68 @@
+import { Link } from 'react-router'
+import { Plus, TriangleAlert } from 'lucide-react'
+import type { PacienteResumen } from '@/features/expediente/tipos'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { formatFecha, iniciales } from '@/lib/utils'
+
+const SEXO = { F: 'Femenino', M: 'Masculino', Otro: 'Otro' } as const
+const ESTADO = {
+  activo: { label: 'Activo', variant: 'exito' },
+  revaloracion: { label: 'Revaloración', variant: 'aviso' },
+  alta: { label: 'Alta', variant: 'neutral' },
+} as const
+
+/** Encabezado del paciente con alergias siempre visibles (guía: Encabezado de expediente + Chip de alergias) */
+export function PacienteHeader({
+  paciente,
+  acciones = true,
+}: {
+  paciente: PacienteResumen
+  acciones?: boolean
+}) {
+  const estado = ESTADO[paciente.estado]
+  return (
+    <Card className="flex flex-col gap-5 md:flex-row md:items-start">
+      <div
+        className="flex size-14 shrink-0 items-center justify-center rounded-full bg-rosa-100 font-display text-lg font-bold text-rosa-700"
+        aria-hidden
+      >
+        {iniciales(paciente.nombre_completo)}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-2xl font-bold md:text-[28px]">{paciente.nombre_completo}</h1>
+          <Badge variant={estado.variant}>{estado.label}</Badge>
+        </div>
+        <p className="mt-1 font-mono text-sm text-gris-700">{paciente.folio}</p>
+        <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-gris-700">
+          <span>{paciente.edad} años</span>
+          <span>{SEXO[paciente.sexo]}</span>
+          <span>Tel. {paciente.telefono}</span>
+          <span>
+            Alta: <span className="font-mono">{formatFecha(paciente.fecha_registro)}</span>
+          </span>
+        </p>
+        {paciente.alergias.length > 0 && (
+          <Badge variant="error" className="mt-3">
+            <TriangleAlert className="size-3.5" aria-hidden />
+            Alergias: {paciente.alergias.map((a) => a.sustancia).join(' · ')}
+          </Badge>
+        )}
+      </div>
+      {acciones && (
+        <div className="flex gap-3 md:shrink-0">
+          <Button variant="outline" asChild>
+            <Link to={`/captura/${paciente.id}`}>Modo captura</Link>
+          </Button>
+          <Button asChild>
+            <Link to={`/pacientes/${paciente.id}/consultas/nueva`}>
+              <Plus aria-hidden /> Nueva consulta
+            </Link>
+          </Button>
+        </div>
+      )}
+    </Card>
+  )
+}
