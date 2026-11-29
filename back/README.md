@@ -1,59 +1,58 @@
-# back · Backend
+# SKINMED: Backend
 
-Responsable: equipo de Backend. **Stack por definir** (llenar en Notion a más tardar el 26 de noviembre).
+FastAPI + PostgreSQL + SQLAlchemy 2.0. Base de datos: Gustavo Zavala, Eduardo Perez, Elidor Peñuelas. La API (autenticación, endpoints, pruebas) se construyó encima de esa base.
 
-Cuando se defina, el código va en `src/` respetando la carpeta de cada módulo, y la configuración del proyecto (por ejemplo `package.json`) va aquí en `back/`.
-
-## Qué hay en esta carpeta
-
-```
-back/
-├── src/modules/        # un módulo por área (ver tabla abajo)
-├── db/init/            # scripts SQL que crean el esquema
-├── docs/api/           # contratos de los endpoints
-├── docker-compose.yml  # PostgreSQL 16 local
-└── .env.example        # variables de entorno
-```
-
-## Base de datos local
-
-```bash
-docker compose up -d      # levanta PostgreSQL en localhost:5432
-docker compose down       # la detiene
-docker compose down -v    # la borra para volver a correr los scripts de db/init
-```
-
-Conexión: `postgresql://skinmed:skinmed@localhost:5432/skinmed`
-
-## Monolito modular: reglas
-
-1. **Un módulo por área.** Cada carpeta de `src/modules/` tiene sus rutas, su lógica y su acceso a datos.
-2. **Cada módulo es dueño de sus tablas.** Un módulo no consulta directamente las tablas de otro: le pide los datos a su servicio. Por ejemplo, `fotos` le pregunta a `consentimientos` si el paciente firmó la autorización.
-3. **Rutas con el prefijo del módulo:** `/api/<modulo>/...`.
-4. **La bitácora se alimenta de todos los módulos.** Cada vez que se consulta, agrega o modifica información, se registra quién lo hizo y cuándo.
-5. **Las notas clínicas no se borran ni se editan.** Una corrección se guarda como una nota nueva (regla de negocio, NOM-004).
-
-## Módulos
-
-| Módulo | Qué hace |
+| Archivo | Contenido |
 |---|---|
-| `auth` | Inicio de sesión del médico y tokens de sesión |
-| `usuarios` | Datos del médico: nombre, cédula profesional, contraseña |
-| `pacientes` | Alta y búsqueda de pacientes; folio de expediente automático |
-| `expediente` | Historia clínica y notas de evolución |
-| `consultas` | Consultas y sus procedimientos (zona, producto, cantidad) |
-| `captura` | Sesiones del modo captura en la tablet |
-| `consentimientos` | Consentimiento por tratamiento y autorización de fotos, con firma |
-| `fotos` | Sesiones de fotos (3 ángulos), almacenamiento y consulta |
-| `citas` | Citas, revaloraciones y recordatorios |
-| `bitacora` | Registro de cambios |
+| `db/schema.sql` | Tablas, llaves y restricciones (la fuente de verdad) |
+| `db/seed.sql` | Datos de prueba |
+| `docs/der.md` | Diagrama entidad-relación y qué tabla usa cada pantalla |
+| `docs/endpoints.md` | **Catálogo de endpoints** (para llenar "Servicios y APIs" en Notion) |
+| `app/main.py` | Aplicación FastAPI |
+| `app/routers/` | Endpoints: `auth`, `usuarios`, `pacientes`, `clinico` (historia y notas), `archivos` (consentimientos y fotos), `citas` (agenda y bitácora) |
+| `app/schemas.py` | Qué recibe y qué regresa cada endpoint |
+| `app/security.py` | Contraseñas con bcrypt y sesión con JWT |
+| `app/models.py`, `app/database.py` | Modelos y conexión |
+| `tests/` | `test_schema.py` (base) y `test_api.py` (API) |
 
-## Estructura sugerida por módulo
+## Ponerlo a funcionar
+```bash
+createdb -U postgres skinmed
+psql -U postgres -d skinmed -f db/schema.sql
+psql -U postgres -d skinmed -f db/seed.sql
 
+pip install -r requirements.txt
+# PowerShell: copia .env.example a .env y configura DATABASE_URL con tu URL de Neon.
+Copy-Item .env.example .env
+set SECRET_KEY=una-clave-larga-y-aleatoria
+python -m app.seed_passwords        # solo desarrollo: contraseña skinmed123 para los usuarios del seed
+python -m uvicorn app.main:app --reload
 ```
-src/modules/pacientes/
-├── pacientes.routes     # endpoints
-├── pacientes.service    # reglas de negocio
-├── pacientes.repository # consultas a la base de datos
-└── README.md            # endpoints del módulo (contrato)
+Todas las rutas cuelgan de `/api` (ej. `POST /api/auth/login`; se cambia con `API_PREFIX`). Abre `http://localhost:8000/docs`: ahí se prueba cada endpoint (botón **Authorize**, pega el token que devuelve `/auth/login`).
+
+Usuario de prueba: `zaulo.alcaraz@skinmed.test` / `skinmed123`.
+
+## Variables de entorno
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `DATABASE_URL` | Conexión a PostgreSQL; se lee del entorno o del `.env` en la raíz (`postgresql://` se normaliza a `postgresql+psycopg://`) | `postgresql+psycopg://skinmed:skinmed@localhost:5432/skinmed` |
+| `SECRET_KEY` (`JWT_SECRET` como alias) | Firma de los tokens. **Cámbiala al desplegar** | clave de desarrollo |
+| `CODIGO_REGISTRO` | Si se define, `/auth/registro` exige ese código (evita que cualquiera cree una cuenta de médico) | sin código |
+| `CORS_ORIGINS` (`CORS_ORIGIN` como alias) | Orígenes del frontend, separados por coma | `*` |
+| `STORAGE_DIR` | Carpeta donde se guardan firmas y fotos | `./storage` |
+| `TOKEN_HORAS` | Duración de la sesión | `8` |
+
+## Pruebas
+```bash
+python -m pytest tests          # necesita DATABASE_URL y PostgreSQL arriba
 ```
+Crean y borran sus propios esquemas (`skinmed_test`, `skinmed_api_test`); no tocan tus datos.
+
+## Antes de entregar / desplegar
+- Definir `SECRET_KEY` y `CODIGO_REGISTRO`, y poner `CORS_ORIGINS` con la dirección real del frontend.
+- Usar HTTPS: el expediente clínico es información sensible.
+- Todos los médicos ven todos los pacientes (el esquema no tiene roles ni asignación por médico).
+- No hay límite de intentos de login ni recuperación de contraseña.
+- `storage/` debe respaldarse junto con la base de datos (ahí viven firmas y fotos).
+
+Si cambias una tabla, cambia `schema.sql` **y** `models.py`. Las pruebas fallan si un modelo tiene una columna que no existe en el SQL.

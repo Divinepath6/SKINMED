@@ -1,0 +1,42 @@
+# SKINMED: Catálogo de endpoints
+
+Todos exigen `Authorization: Bearer <token>` excepto `/auth/registro`, `/auth/login` y `/salud`.
+Todas las rutas cuelgan de `/api` (ej. `POST /api/pacientes`); en la tabla se omite el prefijo.
+La documentación interactiva (probar cada endpoint) está en `http://localhost:8000/docs`.
+
+| Endpoint | Método | Descripción | Entrada (request) | Regresa | Pantallas |
+|---|---|---|---|---|---|
+| `/auth/registro` | POST | Crea una cuenta de médico | `{ nombre, correo, contraseña, cedula_profesional?, codigo_registro? }` | usuario | Registro |
+| `/auth/login` | POST | Inicia sesión | `{ correo, contraseña }` | `{ access_token, token_type, usuario }` | Inicio de sesión |
+| `/auth/verificar-contrasena` | POST | Confirma la contraseña del médico con sesión (salir del modo captura) | `{ contraseña }` | `{ valida: true }` o 403 | Salida del modo captura |
+| `/auth/me` | GET | Médico con sesión iniciada | token | usuario | Perfil del médico |
+| `/usuarios/{id}` | GET | Datos de un médico | id en la URL + token | usuario | Panel principal, Perfil |
+| `/usuarios/{id}` | PATCH | Edita tu propio perfil | `{ nombre?, cedula_profesional?, contraseña? }` | usuario | Perfil del médico |
+| `/pacientes` | GET | Lista con próxima revaloración | `?q=&activo=&limit=&offset=` | lista de pacientes | Lista de pacientes |
+| `/pacientes` | POST | Alta (folio automático) | `{ nombre, apellidos, fecha_nacimiento?, sexo?, telefono?, correo?, domicilio?, ocupacion?, estado_civil?, contacto_emergencia?, alergias? }` | paciente | Alta de paciente |
+| `/pacientes/{id}` | GET | Ficha del paciente | id | paciente | Ficha del paciente |
+| `/pacientes/{id}` | PATCH | Edita o da de baja (`activo=false`) | campos a cambiar | paciente | Ficha del paciente |
+| `/pacientes/{id}/historia-clinica` | GET / POST / PATCH | Historia clínica (una por paciente) | campos NOM-004 y signos vitales | historia | Historia clínica |
+| `/pacientes/{id}/notas` | GET | Notas del expediente (recientes primero) | id | lista de notas | Vista del expediente |
+| `/pacientes/{id}/notas` | POST | Nueva consulta (no se edita después) | `{ evolucion, signos?, diagnostico?, plan?, corrige_nota_id?, procedimientos: [{ zona, producto, cantidad, unidad, observaciones? }] }` | nota | Nueva consulta y procedimientos |
+| `/notas/{id}` | GET | Detalle de una nota | id | nota | Vista del expediente |
+| `/pacientes/{id}/consentimientos` | GET | Consentimientos firmados | id | lista | Consentimientos firmados |
+| `/pacientes/{id}/consentimientos` | POST | Registra consentimiento | `{ tipo: tratamiento\|fotografia, tratamiento?, texto_carta, firma_base64 }` | consentimiento | Consentimiento informado, Autorización de fotografías |
+| `/consentimientos/{id}/firma` | GET | Imagen de la firma | id | PNG | Consentimientos firmados |
+| `/pacientes/{id}/sesiones-foto` | GET | Galería (antes y después) | id | sesiones con sus fotos | Galería, Comparación |
+| `/pacientes/{id}/sesiones-foto` | POST | Abre sesión (exige consentimiento de fotografía) | `{ nota_id? }` | sesión | Captura de fotografías |
+| `/sesiones-foto/{id}/fotografias` | POST | Sube una foto (multipart) | `angulo` + `archivo` (JPG/PNG, máx. 10 MB) | foto | Captura de fotografías |
+| `/fotografias/{id}/archivo` | GET | Imagen de la foto | id | JPG/PNG | Galería, Comparación |
+| `/citas` | GET | Agenda | `?desde=&hasta=&medico_id=&paciente_id=&estado=` | lista de citas | Agenda |
+| `/citas` | POST | Agenda cita o revaloración | `{ paciente_id, fecha_hora, tipo, medico_id?, notas? }` | cita | Agenda |
+| `/citas/{id}` | PATCH | Reprograma, cancela o marca atendida | `{ fecha_hora?, tipo?, estado?, notas? }` | cita | Agenda |
+| `/bitacora` | GET | Quién consultó, agregó o modificó qué | `?paciente_id=&usuario_id=&accion=&desde=&hasta=` | lista | Bitácora de cambios |
+| `/salud` | GET | Comprobar que el servidor está arriba | – | `{ estado: "ok" }` | – |
+
+## Reglas que aplica la API
+- Los pacientes nunca se borran (no hay DELETE): se dan de baja con `activo=false`, y ya no admiten notas, citas ni fotos.
+- Las notas no se editan: una corrección es una nota nueva con `corrige_nota_id` (del mismo paciente).
+- No se abre sesión de fotos si el paciente no tiene un consentimiento `tipo='fotografia'`; solo una foto por ángulo en cada sesión.
+- Cada consulta, alta o modificación del expediente queda en `bitacora` (se guarda qué campo cambió, nunca el valor).
+- Fechas: se devuelven en UTC; si el front manda una hora sin zona, se toma como hora de Sinaloa (America/Mazatlan).
+- Errores: 401 sin sesión, 403 sin permiso o sin consentimiento, 404 no existe, 409 conflicto (duplicado, paciente de baja), 422 datos inválidos.
