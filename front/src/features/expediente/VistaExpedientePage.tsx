@@ -120,7 +120,7 @@ export function VistaExpedientePage() {
               <CardTitle>Fotos</CardTitle>
               <Link
                 to={`/pacientes/${id}/fotos/comparar`}
-                className="text-sm font-semibold text-azul-600 hover:underline"
+                className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm font-semibold text-azul-600 hover:underline"
               >
                 Comparar
               </Link>

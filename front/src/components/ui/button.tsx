@@ -16,7 +16,8 @@ const buttonVariants = cva(
       },
       size: {
         default: 'h-11 px-5',
-        sm: 'h-9 px-3',
+        // Mínimo táctil de la guía: 44 px (h-11). 'sm' solo reduce el padding.
+        sm: 'h-11 px-3',
         icon: 'size-11',
       },
     },
@@ -25,8 +26,7 @@ const buttonVariants = cva(
 )
 
 export interface ButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {
+  extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   asChild?: boolean
 }
 
