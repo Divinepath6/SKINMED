@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Plus, X } from 'lucide-react'
 import { expedienteApi, mensajeDeError } from '@/features/expediente/api'
@@ -14,7 +14,9 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { numeroValido, parseDecimal, sumarDias } from '@/lib/utils'
+import { parseDecimal, sumarDias } from '@/lib/utils'
+import { borrarBorrador, guardarBorrador, leerBorrador } from '@/features/expediente/borrador'
+import { errorDeRango } from '@/features/expediente/rangos'
 import type { Consentimiento, ConsultaInput, TipoProcedimiento, Unidad } from '@/features/expediente/tipos'
 
 const CATALOGO: Record<TipoProcedimiento, { nombre: string; unidad: Unidad }> = {
@@ -45,29 +47,10 @@ interface Borrador {
   revaloracion: string
 }
 
-/** Borrador local de la nota (por paciente) para no perder lo escrito al ir a firmar en la tablet. */
-const claveBorrador = (id: number) => `skinmed:borrador-consulta:${id}`
-function leerBorrador(id: number): Borrador | null {
-  try {
-    const t = sessionStorage.getItem(claveBorrador(id))
-    return t ? (JSON.parse(t) as Borrador) : null
-  } catch {
-    return null
-  }
-}
-function escribirBorrador(id: number, b: Borrador | null) {
-  try {
-    if (b) sessionStorage.setItem(claveBorrador(id), JSON.stringify(b))
-    else sessionStorage.removeItem(claveBorrador(id))
-  } catch {
-    /* sin almacenamiento disponible: el borrador simplemente no se conserva */
-  }
-}
-
 const SIGNOS_NUM = [
-  { clave: 'fc', label: 'frecuencia cardiaca' },
-  { clave: 'peso', label: 'peso' },
-  { clave: 'temp', label: 'temperatura' },
+  { clave: 'fc', label: 'frecuencia cardiaca', rango: 'frecuencia_cardiaca' },
+  { clave: 'peso', label: 'peso', rango: 'peso_kg' },
+  { clave: 'temp', label: 'temperatura', rango: 'temperatura_c' },
 ] as const
 
 export function NuevaConsultaPage() {
@@ -85,7 +68,8 @@ export function NuevaConsultaPage() {
   )
 
   const ahora = useMemo(() => new Date(), [])
-  const [borrador] = useState(() => leerBorrador(id))
+  const [borrador] = useState(() => leerBorrador<Borrador>(id))
+  const [conBorrador, setConBorrador] = useState(borrador !== null)
   const [motivo, setMotivo] = useState(borrador?.motivo ?? '')
   const [signos, setSignos] = useState(borrador?.signos ?? { ta: '', fc: '', peso: '', temp: '' })
   const [texto, setTexto] = useState(borrador?.texto ?? '')
@@ -99,6 +83,13 @@ export function NuevaConsultaPage() {
   const [error, setError] = useState<string | null>(null)
   const [intentado, setIntentado] = useState(false)
 
+  // Mientras exista un borrador (se creó al ir a firmar o se recuperó), se mantiene al día con cada cambio
+  // para que al salir y volver otra vez no reaparezca una versión anterior.
+  useEffect(() => {
+    if (conBorrador)
+      guardarBorrador<Borrador>(id, { motivo, signos, texto, diagnostico, indicaciones, procs, revaloracion })
+  }, [conBorrador, id, motivo, signos, texto, diagnostico, indicaciones, procs, revaloracion])
+
   if (datos.status === 'loading') return <Cargando />
   if (datos.status === 'error') return <ErrorCarga error={datos.error} onReintentar={datos.recargar} />
   const [paciente, anteriores, consentimientos, medico] = datos.data
@@ -111,7 +102,8 @@ export function NuevaConsultaPage() {
 
   const sinConsentimiento = procs.filter((p) => !consentimientoDe(p.tipo))
   const procsIncompletos = procs.some((p) => !p.zona.trim() || !((parseDecimal(p.cantidad) ?? 0) > 0))
-  const signosInvalidos = SIGNOS_NUM.filter((s) => !numeroValido(signos[s.clave]))
+  const errorSigno = (s: (typeof SIGNOS_NUM)[number]) => errorDeRango(s.rango, signos[s.clave])
+  const signosInvalidos = SIGNOS_NUM.filter((s) => errorSigno(s) !== null)
   const valido =
     motivo.trim() !== '' &&
     texto.trim() !== '' &&
@@ -120,11 +112,12 @@ export function NuevaConsultaPage() {
     signosInvalidos.length === 0
 
   const irAFirmar = () => {
-    escribirBorrador(id, { motivo, signos, texto, diagnostico, indicaciones, procs, revaloracion })
+    guardarBorrador<Borrador>(id, { motivo, signos, texto, diagnostico, indicaciones, procs, revaloracion })
+    setConBorrador(true)
     navigate(`/pacientes/${id}/consentimientos`)
   }
   const cancelar = () => {
-    escribirBorrador(id, null)
+    borrarBorrador(id)
     navigate(`/pacientes/${id}`)
   }
 
@@ -163,7 +156,7 @@ export function NuevaConsultaPage() {
     setError(null)
     try {
       await expedienteApi.crearConsulta(id, body)
-      escribirBorrador(id, null)
+      borrarBorrador(id)
       navigate(`/pacientes/${id}`)
     } catch (err) {
       setError(mensajeDeError(err, 'No se pudo guardar la nota. Intenta de nuevo.'))
@@ -249,7 +242,7 @@ export function NuevaConsultaPage() {
                   unidad="lpm"
                   inputMode="numeric"
                   value={signos.fc}
-                  invalid={!numeroValido(signos.fc)}
+                  invalid={errorDeRango('frecuencia_cardiaca', signos.fc) !== null}
                   onChange={(e) => setSignos({ ...signos, fc: e.target.value })}
                 />
               </Field>
@@ -258,7 +251,7 @@ export function NuevaConsultaPage() {
                   unidad="kg"
                   inputMode="decimal"
                   value={signos.peso}
-                  invalid={!numeroValido(signos.peso)}
+                  invalid={errorDeRango('peso_kg', signos.peso) !== null}
                   onChange={(e) => setSignos({ ...signos, peso: e.target.value })}
                 />
               </Field>
@@ -267,14 +260,14 @@ export function NuevaConsultaPage() {
                   unidad="°C"
                   inputMode="decimal"
                   value={signos.temp}
-                  invalid={!numeroValido(signos.temp)}
+                  invalid={errorDeRango('temperatura_c', signos.temp) !== null}
                   onChange={(e) => setSignos({ ...signos, temp: e.target.value })}
                 />
               </Field>
             </div>
             {signosInvalidos.length > 0 && (
               <p className="mt-2 text-sm text-error">
-                Revisa {signosInvalidos.map((x) => x.label).join(', ')}: escribe solo el número (ej. 61.5).
+                Revisa {signosInvalidos.map((x) => `${x.label} (${errorSigno(x)})`).join(', ')}.
               </p>
             )}
           </Card>

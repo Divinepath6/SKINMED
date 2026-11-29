@@ -50,12 +50,6 @@ export function diasHasta(fecha: string, hoy: Date = new Date()): number {
   return Math.round((new Date(y, m - 1, d).getTime() - inicio.getTime()) / 86_400_000)
 }
 
-/** true si el texto está vacío o es un número válido (acepta coma decimal). */
-export function numeroValido(v: string): boolean {
-  const n = parseDecimal(v)
-  return n === null || Number.isFinite(n)
-}
-
 /** Número decimal aceptando coma o punto ("1,5" → 1.5). Vacío → null; inválido → NaN. */
 export function parseDecimal(v: string): number | null {
   const t = v.trim()

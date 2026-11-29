@@ -13,7 +13,8 @@ import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/label'
 import { PillGroup, Segmented } from '@/components/ui/segmented'
 import { Textarea } from '@/components/ui/textarea'
-import { cn, formatFecha, numeroValido, parseDecimal } from '@/lib/utils'
+import { cn, formatFecha, parseDecimal } from '@/lib/utils'
+import { errorDeRango } from '@/features/expediente/rangos'
 import type {
   Antecedente,
   ExploracionFisica,
@@ -144,7 +145,7 @@ export function HistoriaClinicaPage() {
     setForm({ ...f, [g]: f[g].map((x, j) => (j === i ? a : x)) })
   const setExp = (cambio: Partial<ExploracionFisica>) =>
     setForm({ ...f, exploracion_fisica: { ...f.exploracion_fisica, ...cambio } })
-  const numInvalidos = CAMPOS_NUM.filter((c) => !numeroValido(n[c.clave]))
+  const numInvalidos = CAMPOS_NUM.filter((c) => errorDeRango(c.clave, n[c.clave]) !== null)
   const peso_kg = parseDecimal(n.peso_kg)
   const talla_m = parseDecimal(n.talla_m)
   const imc =
@@ -284,7 +285,7 @@ export function HistoriaClinicaPage() {
                       unidad={c.unidad}
                       inputMode={c.entero ? 'numeric' : 'decimal'}
                       value={n[c.clave]}
-                      invalid={!numeroValido(n[c.clave])}
+                      invalid={errorDeRango(c.clave, n[c.clave]) !== null}
                       onChange={(e) => setNums({ ...n, [c.clave]: e.target.value })}
                     />
                   </Field>
@@ -370,7 +371,7 @@ export function HistoriaClinicaPage() {
           {intentado && faltantes && (
             <p className="text-sm text-error">
               {numInvalidos.length > 0
-                ? `Revisa ${numInvalidos.map((c) => c.label.toLowerCase()).join(', ')}: solo números (ej. 1.65 o 1,65).`
+                ? `Revisa ${numInvalidos.map((c) => `${c.label.toLowerCase()} (${errorDeRango(c.clave, n[c.clave])})`).join(', ')}.`
                 : 'Completa exploración de la zona, diagnóstico y plan de tratamiento.'}
             </p>
           )}
