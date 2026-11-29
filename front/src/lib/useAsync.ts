@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 export type AsyncState<T> =
   | { status: 'loading' }
@@ -23,5 +23,6 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): AsyncState<T
   }, [...deps, tick])
 
   const recargar = useCallback(() => setTick((t) => t + 1), [])
-  return { ...state, recargar }
+  // Memorizado: el objeto solo cambia cuando cambia el estado (seguro como dependencia de efectos).
+  return useMemo(() => ({ ...state, recargar }), [state, recargar])
 }

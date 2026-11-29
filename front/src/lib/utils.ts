@@ -5,10 +5,15 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs))
 }
 
-/** "2026-11-16" o ISO completo → "16/11/2026" */
+const SOLO_FECHA = /^\d{4}-\d{2}-\d{2}$/
+
+/** "2026-11-16" → "16/11/2026"; un ISO con hora se convierte primero a hora local. */
 export function formatFecha(iso: string): string {
-  const [y, m, d] = iso.slice(0, 10).split('-')
-  return `${d}/${m}/${y}`
+  if (SOLO_FECHA.test(iso)) {
+    const [y, m, d] = iso.split('-')
+    return `${d}/${m}/${y}`
+  }
+  return new Date(iso).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 /** ISO completo → "10:42" en hora local */
@@ -26,8 +31,27 @@ export function iniciales(nombre: string): string {
     .toUpperCase()
 }
 
+/** Fecha local en formato "YYYY-MM-DD" (sin pasar por UTC). */
+export function fechaLocal(fecha: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${fecha.getFullYear()}-${p(fecha.getMonth() + 1)}-${p(fecha.getDate())}`
+}
+
 export function sumarDias(fecha: Date, dias: number): string {
   const d = new Date(fecha)
   d.setDate(d.getDate() + dias)
-  return d.toISOString().slice(0, 10)
+  return fechaLocal(d)
+}
+
+/** Días naturales desde hoy (local) hasta una fecha "YYYY-MM-DD"; negativo si ya pasó. */
+export function diasHasta(fecha: string, hoy: Date = new Date()): number {
+  const [y, m, d] = fecha.split('-').map(Number)
+  const inicio = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate())
+  return Math.round((new Date(y, m - 1, d).getTime() - inicio.getTime()) / 86_400_000)
+}
+
+/** Número decimal aceptando coma o punto ("1,5" → 1.5). Vacío → null; inválido → NaN. */
+export function parseDecimal(v: string): number | null {
+  const t = v.trim()
+  return t === '' ? null : Number(t.replace(',', '.'))
 }

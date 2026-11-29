@@ -10,8 +10,8 @@ const TABS = [
 
 /**
  * Pestañas del expediente como rutas (cada pestaña es enlazable).
- * Orden según el componente "Barra de pestañas" de Figma: … Fotos, Consentimientos, Historial.
- * Padding horizontal 12 px y sin gap (ajuste de Yuri, 29-nov) para que 6 pestañas quepan en 768 px.
+ * Mismo orden que la "Barra de pestañas" de Figma. Figma tiene 6 (también Consultas e Historial);
+ * aquí van solo las 4 que ya tienen ruta. Padding 12 px y sin gap para que las 6 quepan en 768 px.
  */
 export function ExpedienteTabs({ pacienteId }: { pacienteId: number }) {
   return (

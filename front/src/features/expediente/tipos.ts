@@ -162,8 +162,3 @@ export interface ConsultaInput {
   procedimientos: ProcedimientoInput[]
   proxima_revaloracion: string | null
 }
-
-export interface ApiError {
-  status: number
-  detail: string
-}

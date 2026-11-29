@@ -11,7 +11,7 @@ npm run dev      # http://localhost:5173 (también accesible desde la tablet en 
 npm run build    # revisa tipos y genera la versión de producción
 ```
 
-`VITE_API_URL` en `.env` apunta al backend (por defecto `http://localhost:3000/api`). Con `VITE_USAR_MOCK=true` las pantallas que ya lo soportan (expediente) usan datos de prueba sin backend.
+`VITE_API_URL` en `.env` apunta al backend (por defecto `http://localhost:3000/api`). Para usar datos de prueba sin backend (pantallas del expediente), pon `VITE_USAR_MOCK=true` en `front/.env` y reinicia `npm run dev`; funciona igual en Windows (PowerShell/cmd), macOS y Linux.
 
 ## Estructura
 

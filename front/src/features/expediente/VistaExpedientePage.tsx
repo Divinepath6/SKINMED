@@ -9,11 +9,18 @@ import { ExpedienteTabs } from '@/features/expediente/componentes/ExpedienteTabs
 import { NotaCard } from '@/features/expediente/componentes/NotaCard'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
-import { formatFecha } from '@/lib/utils'
+import { diasHasta, formatFecha } from '@/lib/utils'
 import type { Consulta, Unidad } from '@/features/expediente/tipos'
 
 const UNIDAD: Record<Unidad, string> = { U: 'U', ml: 'ml', sesion: 'sesión' }
 const MESES = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC']
+
+/** "hoy", "mañana", "en 12 días", "hace 3 días" */
+function textoDias(n: number): string {
+  if (n === 0) return 'hoy'
+  if (n === 1) return 'mañana'
+  return n > 0 ? `en ${n} días` : `hace ${-n} días`
+}
 
 export function VistaExpedientePage() {
   const id = Number(useParams().id)
@@ -106,7 +113,8 @@ export function VistaExpedientePage() {
                 <div>
                   <p className="font-display font-semibold">Revaloración</p>
                   <p className="text-sm text-gris-700">
-                    {formatFecha(paciente.proxima_revaloracion)} · 15 días después
+                    {formatFecha(paciente.proxima_revaloracion)} ·{' '}
+                    {textoDias(diasHasta(paciente.proxima_revaloracion))}
                   </p>
                 </div>
               </div>

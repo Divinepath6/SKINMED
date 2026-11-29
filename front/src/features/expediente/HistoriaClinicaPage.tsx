@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/label'
 import { PillGroup, Segmented } from '@/components/ui/segmented'
 import { Textarea } from '@/components/ui/textarea'
-import { formatFecha } from '@/lib/utils'
+import { cn, formatFecha, parseDecimal } from '@/lib/utils'
 import type {
   Antecedente,
   ExploracionFisica,
@@ -42,9 +42,12 @@ const siNo = (v: boolean | null) => (v === null ? null : v ? 'si' : 'no')
 function ListaAntecedentes({
   items,
   onChange,
+  alergiasEncabezado,
 }: {
   items: Antecedente[]
   onChange: (i: number, a: Antecedente) => void
+  /** Alergias registradas del paciente (las que muestra el encabezado), para cotejar. */
+  alergiasEncabezado?: string
 }) {
   return (
     <div className="divide-y divide-gris-100">
@@ -63,16 +66,17 @@ function ListaAntecedentes({
           </div>
           {a.presente && (
             <Input
-              className="mt-2"
               aria-label={`Detalle de ${a.etiqueta}`}
               placeholder="Especifica"
               value={a.detalle ?? ''}
-              invalid={a.clave === 'alergias'}
+              className={cn('mt-2', a.clave === 'alergias' && 'border-error')}
               onChange={(e) => onChange(i, { ...a, detalle: e.target.value })}
             />
           )}
           {a.clave === 'alergias' && a.presente && (
-            <p className="mt-1 text-xs text-error">Se muestra en el encabezado del expediente.</p>
+            <p className="mt-1 text-xs text-gris-700">
+              Registradas en el expediente: {alergiasEncabezado || 'ninguna'}. Verifica que coincidan.
+            </p>
           )}
         </div>
       ))}
@@ -93,9 +97,12 @@ export function HistoriaClinicaPage() {
   })
   const [intentado, setIntentado] = useState(false)
 
+  // Depende de `historia` (referencia estable), no de `datos`: así el formulario se llena una sola vez
+  // por carga y lo que escribe el médico no se sobrescribe.
+  const historia = datos.status === 'ok' ? datos.data[1] : null
   useEffect(() => {
-    if (datos.status === 'ok') {
-      const h = datos.data[1]
+    if (historia) {
+      const h = historia
       setForm({
         heredofamiliares: h.heredofamiliares,
         personales_patologicos: h.personales_patologicos,
@@ -107,19 +114,20 @@ export function HistoriaClinicaPage() {
         pronostico: h.pronostico,
       })
     }
-  }, [datos])
+  }, [historia])
 
   if (datos.status === 'loading' || (datos.status === 'ok' && !form))
     return <Cargando texto="Cargando historia clínica…" />
   if (datos.status === 'error') return <ErrorCarga error={datos.error} onReintentar={datos.recargar} />
-  const [paciente, historia] = datos.data
+  const [paciente] = datos.data
+  const h = historia!
   const f = form!
 
   const setGrupo = (g: GrupoAntecedentes) => (i: number, a: Antecedente) =>
     setForm({ ...f, [g]: f[g].map((x, j) => (j === i ? a : x)) })
   const setExp = (cambio: Partial<ExploracionFisica>) =>
     setForm({ ...f, exploracion_fisica: { ...f.exploracion_fisica, ...cambio } })
-  const numero = (v: string) => (v.trim() === '' ? null : Number(v))
+  const numero = parseDecimal
 
   const { peso_kg, talla_m } = f.exploracion_fisica
   const imc = peso_kg && talla_m ? (peso_kg / (talla_m * talla_m)).toFixed(1) : ''
@@ -151,13 +159,13 @@ export function HistoriaClinicaPage() {
       <PacienteHeader paciente={paciente} />
       <ExpedienteTabs pacienteId={id} />
 
-      {historia.capturada_por_paciente_en && (
+      {h.capturada_por_paciente_en && (
         <Callout
           tipo="exito"
           className="mt-4"
-          titulo={`Capturada por el paciente en tablet el ${formatFecha(historia.capturada_por_paciente_en)}`}
+          titulo={`Capturada por el paciente en tablet el ${formatFecha(h.capturada_por_paciente_en)}`}
         >
-          Revisada por {historia.actualizado_por.nombre}. Cada cambio queda en la bitácora.
+          Revisada por {h.actualizado_por.nombre}. Cada cambio queda en la bitácora.
         </Callout>
       )}
 
@@ -173,6 +181,7 @@ export function HistoriaClinicaPage() {
               <ListaAntecedentes
                 items={f.personales_patologicos}
                 onChange={setGrupo('personales_patologicos')}
+                alergiasEncabezado={paciente.alergias.map((a) => a.sustancia).join(', ')}
               />
             </Card>
             <Card>

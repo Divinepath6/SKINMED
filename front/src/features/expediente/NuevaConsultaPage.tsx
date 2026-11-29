@@ -14,7 +14,7 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { sumarDias } from '@/lib/utils'
+import { parseDecimal, sumarDias } from '@/lib/utils'
 import type { Consentimiento, ConsultaInput, TipoProcedimiento, Unidad } from '@/features/expediente/tipos'
 
 const CATALOGO: Record<TipoProcedimiento, { nombre: string; unidad: Unidad }> = {
@@ -74,7 +74,7 @@ export function NuevaConsultaPage() {
     setProcs((ps) => ps.map((p) => (p.key === key ? { ...p, ...cambio } : p)))
 
   const sinConsentimiento = procs.filter((p) => !consentimientoDe(p.tipo))
-  const procsIncompletos = procs.some((p) => !p.zona.trim() || !(Number(p.cantidad) > 0))
+  const procsIncompletos = procs.some((p) => !p.zona.trim() || !((parseDecimal(p.cantidad) ?? 0) > 0))
   const valido =
     motivo.trim() !== '' && texto.trim() !== '' && !procsIncompletos && sinConsentimiento.length === 0
 
@@ -82,7 +82,7 @@ export function NuevaConsultaPage() {
     e.preventDefault()
     setIntentado(true)
     if (!valido) return
-    const num = (v: string) => (v.trim() === '' ? null : Number(v))
+    const num = parseDecimal
     const body: ConsultaInput = {
       motivo: motivo.trim(),
       nota: {
@@ -102,7 +102,7 @@ export function NuevaConsultaPage() {
         zona: p.zona.trim(),
         producto: p.producto.trim(),
         lote: null,
-        cantidad: Number(p.cantidad),
+        cantidad: parseDecimal(p.cantidad)!,
         unidad: CATALOGO[p.tipo].unidad,
         observaciones: null,
         consentimiento_id: consentimientoDe(p.tipo)!.id,
@@ -290,7 +290,7 @@ export function NuevaConsultaPage() {
                           inputMode="decimal"
                           value={p.cantidad}
                           onChange={(e) => actualizar(p.key, { cantidad: e.target.value })}
-                          invalid={intentado && !(Number(p.cantidad) > 0)}
+                          invalid={intentado && !((parseDecimal(p.cantidad) ?? 0) > 0)}
                         />
                       </Field>
                       <Button
