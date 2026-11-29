@@ -14,7 +14,7 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { parseDecimal, sumarDias } from '@/lib/utils'
+import { numeroValido, parseDecimal, sumarDias } from '@/lib/utils'
 import type { Consentimiento, ConsultaInput, TipoProcedimiento, Unidad } from '@/features/expediente/tipos'
 
 const CATALOGO: Record<TipoProcedimiento, { nombre: string; unidad: Unidad }> = {
@@ -35,6 +35,41 @@ interface FilaProc {
 const selectCls =
   'h-11 w-full rounded-md border border-gris-300 bg-blanco px-3 text-sm focus:border-azul-600 focus:outline-none focus:ring-2 focus:ring-azul-100'
 
+interface Borrador {
+  motivo: string
+  signos: { ta: string; fc: string; peso: string; temp: string }
+  texto: string
+  diagnostico: string
+  indicaciones: string
+  procs: FilaProc[]
+  revaloracion: string
+}
+
+/** Borrador local de la nota (por paciente) para no perder lo escrito al ir a firmar en la tablet. */
+const claveBorrador = (id: number) => `skinmed:borrador-consulta:${id}`
+function leerBorrador(id: number): Borrador | null {
+  try {
+    const t = sessionStorage.getItem(claveBorrador(id))
+    return t ? (JSON.parse(t) as Borrador) : null
+  } catch {
+    return null
+  }
+}
+function escribirBorrador(id: number, b: Borrador | null) {
+  try {
+    if (b) sessionStorage.setItem(claveBorrador(id), JSON.stringify(b))
+    else sessionStorage.removeItem(claveBorrador(id))
+  } catch {
+    /* sin almacenamiento disponible: el borrador simplemente no se conserva */
+  }
+}
+
+const SIGNOS_NUM = [
+  { clave: 'fc', label: 'frecuencia cardiaca' },
+  { clave: 'peso', label: 'peso' },
+  { clave: 'temp', label: 'temperatura' },
+] as const
+
 export function NuevaConsultaPage() {
   const id = Number(useParams().id)
   const navigate = useNavigate()
@@ -50,15 +85,16 @@ export function NuevaConsultaPage() {
   )
 
   const ahora = useMemo(() => new Date(), [])
-  const [motivo, setMotivo] = useState('')
-  const [signos, setSignos] = useState({ ta: '', fc: '', peso: '', temp: '' })
-  const [texto, setTexto] = useState('')
-  const [diagnostico, setDiagnostico] = useState('')
-  const [indicaciones, setIndicaciones] = useState('')
-  const [procs, setProcs] = useState<FilaProc[]>([
-    { key: 1, tipo: 'botox', zona: '', producto: '', cantidad: '' },
-  ])
-  const [revaloracion, setRevaloracion] = useState(sumarDias(ahora, 15))
+  const [borrador] = useState(() => leerBorrador(id))
+  const [motivo, setMotivo] = useState(borrador?.motivo ?? '')
+  const [signos, setSignos] = useState(borrador?.signos ?? { ta: '', fc: '', peso: '', temp: '' })
+  const [texto, setTexto] = useState(borrador?.texto ?? '')
+  const [diagnostico, setDiagnostico] = useState(borrador?.diagnostico ?? '')
+  const [indicaciones, setIndicaciones] = useState(borrador?.indicaciones ?? '')
+  const [procs, setProcs] = useState<FilaProc[]>(
+    borrador?.procs ?? [{ key: 1, tipo: 'botox', zona: '', producto: '', cantidad: '' }],
+  )
+  const [revaloracion, setRevaloracion] = useState(borrador?.revaloracion ?? sumarDias(ahora, 15))
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [intentado, setIntentado] = useState(false)
@@ -75,8 +111,22 @@ export function NuevaConsultaPage() {
 
   const sinConsentimiento = procs.filter((p) => !consentimientoDe(p.tipo))
   const procsIncompletos = procs.some((p) => !p.zona.trim() || !((parseDecimal(p.cantidad) ?? 0) > 0))
+  const signosInvalidos = SIGNOS_NUM.filter((s) => !numeroValido(signos[s.clave]))
   const valido =
-    motivo.trim() !== '' && texto.trim() !== '' && !procsIncompletos && sinConsentimiento.length === 0
+    motivo.trim() !== '' &&
+    texto.trim() !== '' &&
+    !procsIncompletos &&
+    sinConsentimiento.length === 0 &&
+    signosInvalidos.length === 0
+
+  const irAFirmar = () => {
+    escribirBorrador(id, { motivo, signos, texto, diagnostico, indicaciones, procs, revaloracion })
+    navigate(`/pacientes/${id}/consentimientos`)
+  }
+  const cancelar = () => {
+    escribirBorrador(id, null)
+    navigate(`/pacientes/${id}`)
+  }
 
   async function guardar(e: FormEvent) {
     e.preventDefault()
@@ -113,6 +163,7 @@ export function NuevaConsultaPage() {
     setError(null)
     try {
       await expedienteApi.crearConsulta(id, body)
+      escribirBorrador(id, null)
       navigate(`/pacientes/${id}`)
     } catch (err) {
       setError(mensajeDeError(err, 'No se pudo guardar la nota. Intenta de nuevo.'))
@@ -139,6 +190,11 @@ export function NuevaConsultaPage() {
         className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
       >
         <div className="flex min-w-0 flex-col gap-6">
+          {borrador && (
+            <Callout tipo="info" titulo="Recuperamos lo que llevabas escrito">
+              Se guardó al ir a firmar el consentimiento. Revísalo antes de guardar la nota.
+            </Callout>
+          )}
           <Callout tipo="info" titulo="La nota se guarda una sola vez">
             Después no se puede editar ni borrar. Si hay un error, registra una nota de corrección.
           </Callout>
@@ -193,6 +249,7 @@ export function NuevaConsultaPage() {
                   unidad="lpm"
                   inputMode="numeric"
                   value={signos.fc}
+                  invalid={!numeroValido(signos.fc)}
                   onChange={(e) => setSignos({ ...signos, fc: e.target.value })}
                 />
               </Field>
@@ -201,6 +258,7 @@ export function NuevaConsultaPage() {
                   unidad="kg"
                   inputMode="decimal"
                   value={signos.peso}
+                  invalid={!numeroValido(signos.peso)}
                   onChange={(e) => setSignos({ ...signos, peso: e.target.value })}
                 />
               </Field>
@@ -209,10 +267,16 @@ export function NuevaConsultaPage() {
                   unidad="°C"
                   inputMode="decimal"
                   value={signos.temp}
+                  invalid={!numeroValido(signos.temp)}
                   onChange={(e) => setSignos({ ...signos, temp: e.target.value })}
                 />
               </Field>
             </div>
+            {signosInvalidos.length > 0 && (
+              <p className="mt-2 text-sm text-error">
+                Revisa {signosInvalidos.map((x) => x.label).join(', ')}: escribe solo el número (ej. 61.5).
+              </p>
+            )}
           </Card>
 
           <Card>
@@ -313,12 +377,7 @@ export function NuevaConsultaPage() {
                   tipo="aviso"
                   titulo={`${CATALOGO[p.tipo].nombre} sin consentimiento`}
                   accion={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => navigate(`/pacientes/${id}/consentimientos`)}
-                    >
+                    <Button type="button" variant="ghost" size="sm" onClick={irAFirmar}>
                       Firmar en tablet
                     </Button>
                   }
@@ -367,7 +426,7 @@ export function NuevaConsultaPage() {
           )}
 
           <div className="flex justify-end gap-3">
-            <Button type="button" variant="outline" onClick={() => navigate(`/pacientes/${id}`)}>
+            <Button type="button" variant="outline" onClick={cancelar}>
               Cancelar
             </Button>
             <Button type="submit" disabled={enviando}>

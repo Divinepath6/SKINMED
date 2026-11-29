@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/label'
 import { PillGroup, Segmented } from '@/components/ui/segmented'
 import { Textarea } from '@/components/ui/textarea'
-import { cn, formatFecha, parseDecimal } from '@/lib/utils'
+import { cn, formatFecha, numeroValido, parseDecimal } from '@/lib/utils'
 import type {
   Antecedente,
   ExploracionFisica,
@@ -36,6 +36,20 @@ const PIELES: { value: TipoPiel; label: string }[] = [
   { value: 'mixta', label: 'Mixta' },
   { value: 'sensible', label: 'Sensible' },
 ]
+
+/** Campos numéricos de la exploración: se editan como texto y se convierten al guardar. */
+type CampoNum = 'frecuencia_cardiaca' | 'frecuencia_respiratoria' | 'temperatura_c' | 'peso_kg' | 'talla_m'
+const CAMPOS_NUM: { clave: CampoNum; label: string; unidad: string; entero?: boolean }[] = [
+  { clave: 'frecuencia_cardiaca', label: 'Frec. cardiaca', unidad: 'lpm', entero: true },
+  { clave: 'frecuencia_respiratoria', label: 'Frec. respiratoria', unidad: 'rpm', entero: true },
+  { clave: 'temperatura_c', label: 'Temperatura', unidad: '°C' },
+  { clave: 'peso_kg', label: 'Peso', unidad: 'kg' },
+  { clave: 'talla_m', label: 'Talla', unidad: 'm' },
+]
+const textosNum = (e: ExploracionFisica) =>
+  Object.fromEntries(
+    CAMPOS_NUM.map((c) => [c.clave, e[c.clave] === null ? '' : String(e[c.clave])]),
+  ) as Record<CampoNum, string>
 
 const siNo = (v: boolean | null) => (v === null ? null : v ? 'si' : 'no')
 
@@ -96,6 +110,7 @@ export function HistoriaClinicaPage() {
     tipo: 'idle',
   })
   const [intentado, setIntentado] = useState(false)
+  const [nums, setNums] = useState<Record<CampoNum, string> | null>(null)
 
   // Depende de `historia` (referencia estable), no de `datos`: así el formulario se llena una sola vez
   // por carga y lo que escribe el médico no se sobrescribe.
@@ -103,6 +118,7 @@ export function HistoriaClinicaPage() {
   useEffect(() => {
     if (historia) {
       const h = historia
+      setNums(textosNum(h.exploracion_fisica))
       setForm({
         heredofamiliares: h.heredofamiliares,
         personales_patologicos: h.personales_patologicos,
@@ -116,23 +132,30 @@ export function HistoriaClinicaPage() {
     }
   }, [historia])
 
-  if (datos.status === 'loading' || (datos.status === 'ok' && !form))
+  if (datos.status === 'loading' || (datos.status === 'ok' && (!form || !nums)))
     return <Cargando texto="Cargando historia clínica…" />
   if (datos.status === 'error') return <ErrorCarga error={datos.error} onReintentar={datos.recargar} />
   const [paciente] = datos.data
   const h = historia!
   const f = form!
+  const n = nums!
 
   const setGrupo = (g: GrupoAntecedentes) => (i: number, a: Antecedente) =>
     setForm({ ...f, [g]: f[g].map((x, j) => (j === i ? a : x)) })
   const setExp = (cambio: Partial<ExploracionFisica>) =>
     setForm({ ...f, exploracion_fisica: { ...f.exploracion_fisica, ...cambio } })
-  const numero = parseDecimal
-
-  const { peso_kg, talla_m } = f.exploracion_fisica
-  const imc = peso_kg && talla_m ? (peso_kg / (talla_m * talla_m)).toFixed(1) : ''
+  const numInvalidos = CAMPOS_NUM.filter((c) => !numeroValido(n[c.clave]))
+  const peso_kg = parseDecimal(n.peso_kg)
+  const talla_m = parseDecimal(n.talla_m)
+  const imc =
+    peso_kg && talla_m && Number.isFinite(peso_kg) && Number.isFinite(talla_m)
+      ? (peso_kg / (talla_m * talla_m)).toFixed(1)
+      : ''
   const faltantes =
-    !f.diagnostico.trim() || !f.plan_tratamiento.trim() || !f.exploracion_fisica.descripcion.trim()
+    !f.diagnostico.trim() ||
+    !f.plan_tratamiento.trim() ||
+    !f.exploracion_fisica.descripcion.trim() ||
+    numInvalidos.length > 0
 
   async function guardar(e: FormEvent) {
     e.preventDefault()
@@ -140,7 +163,9 @@ export function HistoriaClinicaPage() {
     if (faltantes) return
     setEstado({ tipo: 'guardando' })
     try {
-      await expedienteApi.guardarHistoriaClinica(id, f)
+      const exploracion_fisica = { ...f.exploracion_fisica }
+      for (const c of CAMPOS_NUM) exploracion_fisica[c.clave] = parseDecimal(n[c.clave])
+      await expedienteApi.guardarHistoriaClinica(id, { ...f, exploracion_fisica })
       setEstado({ tipo: 'ok' })
     } catch (err) {
       setEstado({ tipo: 'error', msg: mensajeDeError(err, 'No se pudo guardar.') })
@@ -253,46 +278,17 @@ export function HistoriaClinicaPage() {
                     onChange={(e) => setExp({ tension_arterial: e.target.value || null })}
                   />
                 </Field>
-                <Field label="Frec. cardiaca">
-                  <Input
-                    unidad="lpm"
-                    inputMode="numeric"
-                    value={f.exploracion_fisica.frecuencia_cardiaca ?? ''}
-                    onChange={(e) => setExp({ frecuencia_cardiaca: numero(e.target.value) })}
-                  />
-                </Field>
-                <Field label="Frec. respiratoria">
-                  <Input
-                    unidad="rpm"
-                    inputMode="numeric"
-                    value={f.exploracion_fisica.frecuencia_respiratoria ?? ''}
-                    onChange={(e) => setExp({ frecuencia_respiratoria: numero(e.target.value) })}
-                  />
-                </Field>
-                <Field label="Temperatura">
-                  <Input
-                    unidad="°C"
-                    inputMode="decimal"
-                    value={f.exploracion_fisica.temperatura_c ?? ''}
-                    onChange={(e) => setExp({ temperatura_c: numero(e.target.value) })}
-                  />
-                </Field>
-                <Field label="Peso">
-                  <Input
-                    unidad="kg"
-                    inputMode="decimal"
-                    value={f.exploracion_fisica.peso_kg ?? ''}
-                    onChange={(e) => setExp({ peso_kg: numero(e.target.value) })}
-                  />
-                </Field>
-                <Field label="Talla">
-                  <Input
-                    unidad="m"
-                    inputMode="decimal"
-                    value={f.exploracion_fisica.talla_m ?? ''}
-                    onChange={(e) => setExp({ talla_m: numero(e.target.value) })}
-                  />
-                </Field>
+                {CAMPOS_NUM.map((c) => (
+                  <Field key={c.clave} label={c.label}>
+                    <Input
+                      unidad={c.unidad}
+                      inputMode={c.entero ? 'numeric' : 'decimal'}
+                      value={n[c.clave]}
+                      invalid={!numeroValido(n[c.clave])}
+                      onChange={(e) => setNums({ ...n, [c.clave]: e.target.value })}
+                    />
+                  </Field>
+                ))}
                 <Field label="IMC" ayuda="Se calcula solo.">
                   <Input readOnly value={imc} className="font-mono" />
                 </Field>
@@ -373,7 +369,9 @@ export function HistoriaClinicaPage() {
           )}
           {intentado && faltantes && (
             <p className="text-sm text-error">
-              Completa exploración de la zona, diagnóstico y plan de tratamiento.
+              {numInvalidos.length > 0
+                ? `Revisa ${numInvalidos.map((c) => c.label.toLowerCase()).join(', ')}: solo números (ej. 1.65 o 1,65).`
+                : 'Completa exploración de la zona, diagnóstico y plan de tratamiento.'}
             </p>
           )}
           <div className="flex gap-3">

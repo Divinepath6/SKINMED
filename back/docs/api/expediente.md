@@ -51,6 +51,11 @@ Los tipos exactos están en [`front/src/features/expediente/tipos.ts`](../../../
 
 ## Por confirmar con Backend
 
+- **Consentimientos (antes de cerrar el contrato, con el módulo `consentimientos`).** Propuesta para `Consentimiento`:
+  - `respuesta`: `acepta` / `rechaza`. Una autorización de fotos con `rechaza` nunca cuenta como permiso ni se muestra como "Firmada".
+  - `version_formato` (versión del texto que firmó el paciente), `vigente_hasta` (date \| null) y `retirado_en` (datetime \| null, el paciente puede retirar su consentimiento).
+  - Vigente = `respuesta = acepta` y `retirado_en` nulo y (`vigente_hasta` nulo o ≥ hoy).
+  - Filtros del endpoint 8: `vigente=true|false` según la regla anterior y `tipo=<tratamiento>` (p. ej. `tipo=fotografias`). El 409 de crear consulta usa la misma regla de vigencia.
 - **Alergias, una sola fuente.** El encabezado usa `PacienteResumen.alergias` (recurso `Alergia`, endpoints 2 y 3) y la historia clínica tiene el antecedente `alergias` con texto libre. Propuesta: la fuente es el recurso `Alergia`; el antecedente `alergias` queda como nota narrativa y el backend no lo sincroniza. Mientras se decide, la pantalla de historia clínica muestra las alergias registradas junto al campo para cotejarlas.
 - La regla 3 de `back/README.md` pide el prefijo del módulo (`/api/<modulo>/...`), pero los borradores de `expediente` y `consultas` anidan bajo `/api/pacientes/{id}/...`. Este contrato sigue los borradores; si Backend aplica la regla 3 al pie de la letra, solo cambian las rutas en `front/src/features/expediente/api.ts`.
 - Formato del folio: `EXP-2026-0142` (como en el README de `pacientes`).
