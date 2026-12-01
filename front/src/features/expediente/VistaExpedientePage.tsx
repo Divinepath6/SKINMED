@@ -1,5 +1,4 @@
-import { Link, useParams } from 'react-router'
-import { Camera } from 'lucide-react'
+import { useParams } from 'react-router'
 import { expedienteApi } from '@/features/expediente/api'
 import { useAsync } from '@/lib/useAsync'
 import { Breadcrumb } from '@/features/expediente/componentes/Breadcrumb'
@@ -7,6 +6,7 @@ import { Cargando, ErrorCarga } from '@/features/expediente/componentes/Estados'
 import { PacienteHeader } from '@/features/expediente/componentes/PacienteHeader'
 import { ExpedienteTabs } from '@/features/expediente/componentes/ExpedienteTabs'
 import { NotaCard } from '@/features/expediente/componentes/NotaCard'
+import { UltimasFotos } from '@/features/fotos/componentes/UltimasFotos'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { diasHasta, formatFecha } from '@/lib/utils'
@@ -123,31 +123,7 @@ export function VistaExpedientePage() {
             )}
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Fotos</CardTitle>
-              <Link
-                to={`/pacientes/${id}/fotos/comparar`}
-                className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm font-semibold text-azul-600 hover:underline"
-              >
-                Comparar
-              </Link>
-            </CardHeader>
-            <div className="grid grid-cols-3 gap-2">
-              {['Frente', 'Perfil der.', 'Perfil izq.'].map((a) => (
-                <div
-                  key={a}
-                  className="relative flex aspect-[3/4] items-center justify-center rounded-md bg-rosa-50"
-                >
-                  <Camera className="size-6 text-rosa-500" aria-hidden />
-                  <span className="absolute bottom-1.5 left-1.5 rounded bg-gris-900/80 px-1.5 py-0.5 font-mono text-[11px] text-blanco">
-                    {a}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <p className="mt-2 text-xs text-gris-500">Se llena con el servicio de Galería de fotos.</p>
-          </Card>
+          <UltimasFotos pacienteId={id} />
 
           <Card>
             <CardTitle className="mb-2">Consentimientos</CardTitle>
