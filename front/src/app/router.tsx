@@ -9,7 +9,11 @@ import {
   NuevaConsultaPage,
 } from '@/features/expediente/ExpedientePages'
 import { ModoCapturaPage } from '@/features/captura/ModoCapturaPage'
-import { ConsentimientosPage } from '@/features/consentimientos/ConsentimientosPages'
+import {
+  AutorizacionFotosPage,
+  ConsentimientoFirmaPage,
+  ConsentimientosPage,
+} from '@/features/consentimientos/ConsentimientosPages'
 import { CapturaFotosPage, ComparacionPage, GaleriaPage } from '@/features/fotos/FotosPages'
 import { AgendaPage } from '@/features/citas/AgendaPage'
 import { BitacoraPage } from '@/features/bitacora/BitacoraPage'
@@ -20,6 +24,8 @@ export const router = createBrowserRouter([
   { path: '/registro', element: <RegistroPage /> },
   // Modo captura: pantalla completa, sin menú del sistema
   { path: '/captura/:pacienteId', element: <ModoCapturaPage /> },
+  { path: '/captura/:pacienteId/consentimiento', element: <ConsentimientoFirmaPage /> },
+  { path: '/captura/:pacienteId/autorizacion-fotos', element: <AutorizacionFotosPage /> },
   {
     path: '/',
     element: <Layout />,

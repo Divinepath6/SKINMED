@@ -1,0 +1,219 @@
+import { useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Callout } from '@/components/ui/callout'
+import { Card } from '@/components/ui/card'
+import { expedienteApi } from '@/features/expediente/api'
+import { Breadcrumb } from '@/features/expediente/componentes/Breadcrumb'
+import { Cargando, ErrorCarga } from '@/features/expediente/componentes/Estados'
+import { ExpedienteTabs } from '@/features/expediente/componentes/ExpedienteTabs'
+import { PacienteHeader } from '@/features/expediente/componentes/PacienteHeader'
+import { useAsync } from '@/lib/useAsync'
+import { cn, formatFecha, formatHora } from '@/lib/utils'
+import { consentimientosApi, USA_MOCK } from './api'
+import { CARTAS } from './cartas'
+import type { CartaDetalle, CartaFirmada, Tratamiento } from './tipos'
+
+/** Una etiqueta "Firmada" no basta: una autorización firmada puede ser un "No". */
+function Etiqueta({ carta }: { carta: CartaFirmada }) {
+  if (carta.respuesta === 'rechaza') return <Badge variant="aviso">No autorizó</Badge>
+  if (carta.respuesta === null) return <Badge>Respuesta no registrada</Badge>
+  return <Badge variant="exito">Firmada</Badge>
+}
+
+const fechaYHora = (iso: string) => `${formatFecha(iso)} ${formatHora(iso)}`
+
+export function ConsentimientosFirmadosPage() {
+  const id = Number(useParams().id)
+  const paciente = useAsync(() => expedienteApi.paciente(id), [id])
+
+  if (paciente.status === 'loading') return <Cargando />
+  if (paciente.status === 'error') return <ErrorCarga error={paciente.error} onReintentar={paciente.recargar} />
+
+  return (
+    <>
+      <Breadcrumb
+        items={[
+          { label: 'Pacientes', to: '/pacientes' },
+          { label: paciente.data.folio, to: `/pacientes/${id}` },
+          { label: 'Consentimientos' },
+        ]}
+      />
+      <PacienteHeader paciente={paciente.data} />
+      <ExpedienteTabs pacienteId={id} />
+      <FirmarEnTablet pacienteId={id} />
+      <Cartas pacienteId={id} />
+    </>
+  )
+}
+
+/** El médico elige la carta y entrega la tablet al paciente. */
+function FirmarEnTablet({ pacienteId }: { pacienteId: number }) {
+  const navigate = useNavigate()
+  const [tratamiento, setTratamiento] = useState<Tratamiento>('botox')
+  return (
+    <div className="mt-4 flex flex-wrap items-end justify-end gap-3">
+      <label className="text-sm font-semibold">
+        <span className="mb-1.5 block">Carta por firmar</span>
+        <select
+          className="h-11 min-w-64 rounded-md border border-gris-300 bg-blanco px-3 text-sm font-normal"
+          value={tratamiento}
+          onChange={(e) => setTratamiento(e.target.value as Tratamiento)}
+        >
+          {Object.entries(CARTAS).map(([clave, c]) => (
+            <option key={clave} value={clave}>
+              {c.procedimiento}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => navigate(`/captura/${pacienteId}/consentimiento?tratamiento=${tratamiento}`)}
+      >
+        Firmar en tablet
+      </Button>
+    </div>
+  )
+}
+
+function Cartas({ pacienteId }: { pacienteId: number }) {
+  const lista = useAsync(() => consentimientosApi.listar(pacienteId), [pacienteId])
+  const [elegida, setElegida] = useState<number | null>(null)
+
+  if (lista.status === 'loading') return <Cargando texto="Cargando consentimientos…" />
+  if (lista.status === 'error') {
+    return (
+      <Card className="mt-4 flex flex-col items-start gap-4">
+        <Callout tipo="aviso" titulo="No se pudieron cargar los consentimientos." className="w-full border-error bg-error-bg">
+          {lista.error.message}
+        </Callout>
+        <Button onClick={lista.recargar}>Reintentar</Button>
+      </Card>
+    )
+  }
+  if (lista.data.length === 0) {
+    return <Card className="mt-4">Este paciente aún no tiene consentimientos firmados.</Card>
+  }
+
+  const activa = lista.data.find((c) => c.id === elegida) ?? lista.data[0]
+
+  return (
+    <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
+      <ul aria-label="Cartas firmadas" className="overflow-hidden rounded-lg border border-gris-100 bg-blanco">
+        {lista.data.map((c) => (
+          <li key={c.id} className="border-b border-gris-100 last:border-0">
+            <button
+              type="button"
+              aria-current={c.id === activa.id}
+              onClick={() => setElegida(c.id)}
+              className={cn(
+                'flex min-h-14 w-full items-center justify-between gap-3 border-l-4 border-transparent px-4 py-3 text-left',
+                c.id === activa.id && 'border-azul-600 bg-azul-50',
+              )}
+            >
+              <span className="min-w-0">
+                <span className="block text-sm">{c.titulo}</span>
+                <span className="block font-mono text-xs text-gris-700">{fechaYHora(c.firmado_en)}</span>
+              </span>
+              <span className="shrink-0">
+                <Etiqueta carta={c} />
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {/* key: cada carta empieza con su propia carga y descarga */}
+      <Detalle key={activa.id} pacienteId={pacienteId} carta={activa} />
+    </div>
+  )
+}
+
+function Detalle({ pacienteId, carta }: { pacienteId: number; carta: CartaFirmada }) {
+  const detalle = useAsync(() => consentimientosApi.detalle(pacienteId, carta.id), [pacienteId, carta.id])
+  const [descarga, setDescarga] = useState<{ estado: 'lista' | 'descargando' | 'error'; mensaje?: string }>({
+    estado: 'lista',
+  })
+
+  async function descargar() {
+    setDescarga({ estado: 'descargando' })
+    try {
+      await consentimientosApi.descargarPdf(pacienteId, carta.id)
+      setDescarga({ estado: 'lista' })
+    } catch (e) {
+      setDescarga({ estado: 'error', mensaje: e instanceof Error ? e.message : 'Intenta de nuevo.' })
+    }
+  }
+
+  return (
+    <Card className="flex max-h-[640px] min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h2 className="min-w-0 flex-1 basis-60 text-xl font-bold">{carta.titulo}</h2>
+        {detalle.status === 'ok' && (
+          <Button variant="outline" onClick={descargar} disabled={descarga.estado === 'descargando'}>
+            {descarga.estado === 'descargando'
+              ? 'Descargando…'
+              : descarga.estado === 'error'
+                ? 'Reintentar descarga'
+                : 'Descargar PDF'}
+          </Button>
+        )}
+      </div>
+      {descarga.estado === 'error' && (
+        <Callout tipo="aviso" titulo="No se descargó el PDF." className="border-error bg-error-bg">
+          {descarga.mensaje}
+        </Callout>
+      )}
+      {detalle.status === 'loading' && <Cargando texto="Cargando la carta…" />}
+      {detalle.status === 'error' && (
+        <div className="flex flex-col items-start gap-4">
+          <Callout tipo="aviso" titulo="No se pudo cargar la carta." className="w-full border-error bg-error-bg">
+            {detalle.error.message}
+          </Callout>
+          <Button onClick={detalle.recargar}>Reintentar</Button>
+        </div>
+      )}
+      {detalle.status === 'ok' && <Contenido carta={detalle.data} />}
+    </Card>
+  )
+}
+
+function Contenido({ carta }: { carta: CartaDetalle }) {
+  return (
+    <div tabIndex={0} aria-label="Texto de la carta" className="min-h-0 flex-1 overflow-y-auto">
+      <p className="font-mono text-xs text-gris-700">
+        Firmada el {formatFecha(carta.firmado_en)} a las {formatHora(carta.firmado_en)}
+        {carta.medico && ` · ${carta.medico}`}
+      </p>
+      {carta.parrafos.map((p, i) => (
+        <p key={i} className="mt-3 text-sm">
+          {p}
+        </p>
+      ))}
+      {carta.tipo === 'fotografia' && (
+        <Callout
+          tipo={carta.respuesta === 'acepta' ? 'exito' : 'aviso'}
+          titulo="Respuesta del paciente:"
+          className="mt-4"
+        >
+          {carta.respuesta === 'rechaza' && 'No autorizo que se tomen fotografías de la zona tratada.'}
+          {carta.respuesta === 'acepta' && 'Sí autorizo que se tomen fotografías de la zona tratada.'}
+          {carta.respuesta === null && 'No se guardó la respuesta. No la consideres un permiso.'}
+        </Callout>
+      )}
+      <p className="mt-4 text-sm font-semibold">Firma del paciente</p>
+      {carta.firma ? (
+        <img
+          src={carta.firma}
+          alt="Firma del paciente"
+          className="mt-2 aspect-[624/300] w-full max-w-md rounded-md border border-azul-600 bg-gris-50"
+        />
+      ) : (
+        <p className="mt-2 text-sm text-gris-700">La imagen de la firma todavía no se puede cargar.</p>
+      )}
+      {USA_MOCK && <p className="mt-3 text-xs text-gris-500">Datos y textos de prueba.</p>}
+    </div>
+  )
+}
