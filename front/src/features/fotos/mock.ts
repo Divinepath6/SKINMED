@@ -1,23 +1,26 @@
 import { ApiError } from '@/lib/api'
 import * as expediente from '@/features/expediente/mock'
-import type { Consentimiento } from '@/features/expediente/tipos'
 import type { Angulo, Fotografia, SesionFoto, SesionFotoInput } from './tipos'
 
 /**
  * Datos de prueba con la misma forma que la API, para desarrollar sin backend.
- * Para probar otros estados agrega a la URL (solo en modo mock):
- *   ?escenario=vacio             → paciente sin fotos
- *   ?escenario=sin-autorizacion  → paciente sin autorización de fotos (captura bloqueada)
+ * La autorización de fotos sale de los datos de prueba de consentimientos (Yuriana): ahí la paciente 142
+ * firmó que NO autoriza, así que la captura empieza bloqueada. Para probar otros estados (solo en modo mock):
+ *   ?escenario=vacio       → paciente sin fotos
+ *   ?escenario=autorizada  → se ignora la autorización de prueba y se permite tomar fotos
  */
 
 const error = (status: number, detail: string) => new ApiError(status, JSON.stringify({ detail }))
 const espera = <T>(v: T, ms = 250) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms))
 
-type Escenario = 'normal' | 'vacio' | 'sin-autorizacion'
+type Escenario = 'normal' | 'vacio' | 'autorizada'
 function escenario(): Escenario {
   const e = new URLSearchParams(window.location.search).get('escenario')
-  return e === 'vacio' || e === 'sin-autorizacion' ? e : 'normal'
+  return e === 'vacio' || e === 'autorizada' ? e : 'normal'
 }
+
+/** ?escenario=autorizada: permite la captura sin pasar por la firma de prueba. */
+export const autorizacionForzada = () => escenario() === 'autorizada'
 
 const foto = (id: number, sesion_id: number, angulo: Angulo, creado_en: string): Fotografia => ({
   id,
@@ -50,20 +53,13 @@ let SESIONES: SesionFoto[] = [
 /** Fotos tomadas en la sesión de prueba (se guardan en memoria mientras la página está abierta) */
 const SUBIDAS = new Map<number, Blob>()
 
-export async function consentimientos(id: number): Promise<Consentimiento[]> {
-  const lista = await expediente.consentimientos(id)
-  return escenario() === 'sin-autorizacion' ? lista.filter((c) => c.tratamiento !== 'fotografias') : lista
-}
-
 export async function sesiones(id: number): Promise<SesionFoto[]> {
   await expediente.paciente(id) // 404 si el paciente no existe
-  return espera(escenario() === 'normal' ? SESIONES.filter((s) => s.paciente_id === id) : [])
+  return espera(escenario() === 'vacio' ? [] : SESIONES.filter((s) => s.paciente_id === id))
 }
 
 export async function crearSesion(id: number, body: SesionFotoInput): Promise<SesionFoto> {
   await expediente.paciente(id)
-  if (escenario() === 'sin-autorizacion')
-    throw error(403, 'El paciente no tiene un consentimiento de fotografía firmado')
   const nueva: SesionFoto = {
     id: Math.max(0, ...SESIONES.map((s) => s.id)) + 1,
     paciente_id: id,

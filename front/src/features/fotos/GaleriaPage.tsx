@@ -12,7 +12,7 @@ import { ANGULO_LABEL, ANGULOS } from '@/features/fotos/tipos'
 import { SesionCard } from '@/features/fotos/componentes/SesionCard'
 import { Miniatura } from '@/features/fotos/componentes/Miniatura'
 import { VisorAmpliado } from '@/features/fotos/componentes/VisorAmpliado'
-import { Badge } from '@/components/ui/badge'
+import { BadgeAutorizacion, motivoBloqueo } from '@/features/fotos/componentes/Autorizacion'
 import { Button } from '@/components/ui/button'
 import { Callout } from '@/components/ui/callout'
 import { Card, CardTitle } from '@/components/ui/card'
@@ -177,18 +177,18 @@ export function GaleriaPage() {
               <Card>
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <CardTitle>Autorización de fotos</CardTitle>
-                  {autorizacion ? <Badge variant="exito">Firmada</Badge> : <Badge variant="aviso">Pendiente</Badge>}
+                  <BadgeAutorizacion autorizacion={autorizacion} />
                 </div>
-                {autorizacion ? (
+                {autorizacion.estado === 'autorizada' ? (
                   <p className="text-sm text-gris-700">
                     Firmada el <span className="font-mono">{formatFecha(autorizacion.firmado_en)}</span>. Las
                     fotos son solo para uso clínico y no se usan con fines publicitarios.
                   </p>
                 ) : (
                   <>
-                    <p className="text-sm text-gris-700">Sin esta firma no se pueden tomar nuevas fotos.</p>
+                    <p className="text-sm text-gris-700">{motivoBloqueo(autorizacion).texto}</p>
                     <Button variant="outline" asChild className="mt-4">
-                      <Link to={`/pacientes/${id}/consentimientos`}>Firmar autorización</Link>
+                      <Link to={`/captura/${id}/autorizacion-fotos`}>Firmar autorización en tablet</Link>
                     </Button>
                   </>
                 )}
