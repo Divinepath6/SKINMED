@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import '@/styles/global.css';
-import '@/styles/tailwind.css';
-import '@/styles/tokens.css';
+import { Button } from '@/components/ui/button';
+import { Callout } from '@/components/ui/callout';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { mensajeDeError, pacientesApi } from './api';
 
 export type SexoPaciente = 'Femenino' | 'Masculino' | '';
 
@@ -42,8 +45,8 @@ export function AltaPacientePage({
     apellidoPaterno: '',
     apellidoMaterno: '',
     fechaNacimiento: '',
-    sexo: 'Femenino',
-    estadoCivil: 'Soltera(o)',
+    sexo: '',
+    estadoCivil: '',
     telefonoCelular: '',
     correoElectronico: '',
     ocupacion: '',
@@ -56,6 +59,14 @@ export function AltaPacientePage({
     titulo: 'Campos obligatorios incompletos',
     mensaje: 'Por favor completa los campos marcados con * antes de continuar.',
   });
+  const [guardando, setGuardando] = useState(false);
+
+  const fechaHoy = new Date();
+  const fechaMaxima = [
+    fechaHoy.getFullYear(),
+    String(fechaHoy.getMonth() + 1).padStart(2, '0'),
+    String(fechaHoy.getDate()).padStart(2, '0'),
+  ].join('-');
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
@@ -96,6 +107,15 @@ export function AltaPacientePage({
       return false;
     }
 
+    if (formData.fechaNacimiento > fechaMaxima) {
+      setAlerta({
+        visible: true,
+        titulo: 'Fecha de nacimiento inválida',
+        mensaje: 'La fecha de nacimiento no puede ser futura.',
+      });
+      return false;
+    }
+
     if (
       formData.correoElectronico.trim() &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.correoElectronico.trim())
@@ -119,21 +139,49 @@ export function AltaPacientePage({
     navigate('/pacientes');
   };
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!validarFormulario()) return;
 
-    // Folio temporal simulado hasta conectar con la API
-    const nuevoFolio = 'EXP-2026-0143';
+    setGuardando(true);
+    try {
+      const paciente = await pacientesApi.crear({
+        nombre: formData.nombres.trim(),
+        apellidos: [formData.apellidoPaterno, formData.apellidoMaterno]
+          .map((apellido) => apellido.trim())
+          .filter(Boolean)
+          .join(' '),
+        fecha_nacimiento: formData.fechaNacimiento,
+        sexo:
+          formData.sexo === 'Femenino'
+            ? 'F'
+            : formData.sexo === 'Masculino'
+              ? 'M'
+              : null,
+        telefono: formData.telefonoCelular.trim() || null,
+        correo: formData.correoElectronico.trim() || null,
+        ocupacion: formData.ocupacion.trim() || null,
+        domicilio: formData.domicilio.trim() || null,
+        contacto_emergencia: formData.contactoEmergencia.trim() || null,
+        estado_civil: formData.estadoCivil || null,
+      });
 
-    if (onSiguiente) {
-      onSiguiente(nuevoFolio, formData);
-      return;
+      if (onSiguiente) {
+        onSiguiente(String(paciente.id), formData);
+        return;
+      }
+      navigate(`/pacientes/${paciente.id}/historia-clinica`, {
+        state: { paciente: formData },
+      });
+    } catch (error) {
+      setAlerta({
+        visible: true,
+        titulo: 'No se pudo registrar al paciente',
+        mensaje: mensajeDeError(error, 'Inténtalo de nuevo más tarde.'),
+      });
+    } finally {
+      setGuardando(false);
     }
-
-    navigate(`/pacientes/${nuevoFolio}/historia-clinica`, {
-      state: { paciente: formData },
-    });
   };
 
   return (
@@ -146,7 +194,7 @@ export function AltaPacientePage({
         <p className="text-xs sm:text-sm text-gris-500 mt-1">
           <span className="sm:hidden block">Completa lo que falta.</span>
           <span className="hidden sm:inline">
-            Revisa tu nombre y completa lo que falta.{' '}
+            Completa los datos del paciente.{' '}
           </span>
           Los campos con * son obligatorios.
         </p>
@@ -154,104 +202,77 @@ export function AltaPacientePage({
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {/* Tarjeta principal del formulario */}
-        <div className="rounded-md border border-gris-100 bg-blanco p-4 sm:p-6 space-y-5">
+        <Card className="space-y-5 p-4 sm:p-6">
           {/* Grid responsivo: 2 cols en móvil, 6 cols en tablet/escritorio */}
           <div className="grid grid-cols-2 sm:grid-cols-6 gap-x-4 gap-y-4">
             {/* 1. Nombre(s) * */}
             <div className="col-span-2 sm:col-span-2 order-1">
-              <label
-                htmlFor="nombres"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Nombre(s) *
-              </label>
-              <input
+              <Label htmlFor="nombres" requerido>Nombre(s)</Label>
+              <Input
                 id="nombres"
                 name="nombres"
                 type="text"
                 value={formData.nombres}
                 onChange={handleChange}
                 placeholder="María Fernanda"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs sm:text-sm text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
               />
             </div>
 
             {/* 2. Apellido paterno * */}
             <div className="col-span-1 sm:col-span-2 order-2">
-              <label
-                htmlFor="apellidoPaterno"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Apellido paterno *
-              </label>
-              <input
+              <Label htmlFor="apellidoPaterno" requerido>Apellido paterno</Label>
+              <Input
                 id="apellidoPaterno"
                 name="apellidoPaterno"
                 type="text"
                 value={formData.apellidoPaterno}
                 onChange={handleChange}
                 placeholder="López"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs sm:text-sm text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
               />
             </div>
 
             {/* 3. Apellido materno */}
             <div className="col-span-1 sm:col-span-2 order-3">
-              <label
-                htmlFor="apellidoMaterno"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Apellido materno
-              </label>
-              <input
+              <Label htmlFor="apellidoMaterno">Apellido materno</Label>
+              <Input
                 id="apellidoMaterno"
                 name="apellidoMaterno"
                 type="text"
                 value={formData.apellidoMaterno}
                 onChange={handleChange}
                 placeholder="Ruiz"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs sm:text-sm text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
               />
             </div>
 
             {/* 4. Fecha de nacimiento * */}
             <div className="col-span-2 sm:col-span-2 order-6 sm:order-4">
-              <label
-                htmlFor="fechaNacimiento"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Fecha de nacimiento *
-              </label>
-              <input
+              <Label htmlFor="fechaNacimiento" requerido>Fecha de nacimiento</Label>
+              <Input
                 id="fechaNacimiento"
                 name="fechaNacimiento"
                 type="date"
                 value={formData.fechaNacimiento}
+                max={fechaMaxima}
                 onChange={handleChange}
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs sm:text-sm text-gris-900 focus:border-azul-600 focus:outline-none"
               />
-              <p className="mt-1 text-[11px] text-gris-500">Texto de ayuda</p>
             </div>
 
             {/* 5. SEXO * (píldoras interactivas) */}
             <div className="col-span-1 sm:col-span-2 order-4 sm:order-5">
-              <span className="block text-xs font-semibold uppercase tracking-wide text-gris-900 mb-1.5">
-                SEXO *
+              <span className="mb-1.5 block text-sm font-semibold text-gris-900">
+                Sexo *
               </span>
               <div
                 role="group"
                 aria-label="Sexo del paciente"
                 className="flex flex-wrap items-center gap-2"
               >
-                <button
+                <Button
                   type="button"
+                  variant={formData.sexo === 'Femenino' ? 'default' : 'outline'}
                   onClick={() => handleSeleccionarSexo('Femenino')}
                   aria-pressed={formData.sexo === 'Femenino'}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    formData.sexo === 'Femenino'
-                      ? 'border border-azul-600 bg-azul-50 text-azul-700'
-                      : 'border border-gris-300 bg-blanco text-gris-700 hover:bg-gris-50'
-                  }`}
+                  className="h-9 rounded-full"
                 >
                   {formData.sexo === 'Femenino' && (
                     <span aria-hidden="true" className="text-[11px] font-bold">
@@ -259,17 +280,14 @@ export function AltaPacientePage({
                     </span>
                   )}
                   <span>Femenino</span>
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="button"
+                  variant={formData.sexo === 'Masculino' ? 'default' : 'outline'}
                   onClick={() => handleSeleccionarSexo('Masculino')}
                   aria-pressed={formData.sexo === 'Masculino'}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    formData.sexo === 'Masculino'
-                      ? 'border border-azul-600 bg-azul-50 text-azul-700'
-                      : 'border border-gris-300 bg-blanco text-gris-700 hover:bg-gris-50'
-                  }`}
+                  className="h-9 rounded-full"
                 >
                   {formData.sexo === 'Masculino' && (
                     <span aria-hidden="true" className="text-[11px] font-bold">
@@ -277,18 +295,13 @@ export function AltaPacientePage({
                     </span>
                   )}
                   <span>Masculino</span>
-                </button>
+                </Button>
               </div>
             </div>
 
             {/* 6. Estado civil */}
             <div className="col-span-1 sm:col-span-2 order-5 sm:order-6">
-              <label
-                htmlFor="estadoCivil"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Estado civil
-              </label>
+              <Label htmlFor="estadoCivil">Estado civil</Label>
               <select
                 id="estadoCivil"
                 name="estadoCivil"
@@ -296,156 +309,98 @@ export function AltaPacientePage({
                 onChange={handleChange}
                 className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs sm:text-sm text-gris-900 focus:border-azul-600 focus:outline-none"
               >
+                <option value="">Selecciona un estado civil</option>
                 <option value="Soltera(o)">Soltera(o)</option>
                 <option value="Casada(o)">Casada(o)</option>
                 <option value="Unión libre">Unión libre</option>
                 <option value="Divorciada(o)">Divorciada(o)</option>
                 <option value="Viuda(o)">Viuda(o)</option>
               </select>
-              <p className="mt-1 text-[11px] text-gris-500">Texto de ayuda</p>
             </div>
 
             {/* 7. Teléfono celular * */}
             <div className="col-span-1 sm:col-span-3 lg:col-span-2 order-7">
-              <label
-                htmlFor="telefonoCelular"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Teléfono celular *
-              </label>
-              <input
+              <Label htmlFor="telefonoCelular" requerido>Teléfono celular</Label>
+              <Input
                 id="telefonoCelular"
                 name="telefonoCelular"
                 type="tel"
                 value={formData.telefonoCelular}
                 onChange={handleChange}
                 placeholder="667 123 4567"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs sm:text-sm text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
               />
             </div>
 
             {/* 8. Correo electrónico */}
             <div className="col-span-2 sm:col-span-6 lg:col-span-2 order-9 lg:order-8">
-              <label
-                htmlFor="correoElectronico"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Correo electrónico
-              </label>
-              <input
+              <Label htmlFor="correoElectronico">Correo electrónico</Label>
+              <Input
                 id="correoElectronico"
                 name="correoElectronico"
                 type="email"
                 value={formData.correoElectronico}
                 onChange={handleChange}
                 placeholder="mafer.lopez@correo.com"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs sm:text-sm text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
               />
             </div>
 
             {/* 9. Ocupación */}
             <div className="col-span-1 sm:col-span-3 lg:col-span-2 order-8 lg:order-9">
-              <label
-                htmlFor="ocupacion"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Ocupación
-              </label>
-              <input
+              <Label htmlFor="ocupacion">Ocupación</Label>
+              <Input
                 id="ocupacion"
                 name="ocupacion"
                 type="text"
                 value={formData.ocupacion}
                 onChange={handleChange}
                 placeholder="Contadora"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs sm:text-sm text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
               />
             </div>
 
             {/* 10. Domicilio */}
             <div className="col-span-2 sm:col-span-6 lg:col-span-3 order-10">
-              <label
-                htmlFor="domicilio"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Domicilio
-              </label>
-              <input
+              <Label htmlFor="domicilio">Domicilio</Label>
+              <Input
                 id="domicilio"
                 name="domicilio"
                 type="text"
                 value={formData.domicilio}
                 onChange={handleChange}
                 placeholder="Av. Obregón 1234, Col. Centro, Culiacán"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs sm:text-sm text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
               />
             </div>
 
             {/* 11. Contacto de emergencia * */}
             <div className="col-span-2 sm:col-span-6 lg:col-span-3 order-11">
-              <label
-                htmlFor="contactoEmergencia"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Contacto de emergencia *
-              </label>
-              <input
+              <Label htmlFor="contactoEmergencia" requerido>Contacto de emergencia</Label>
+              <Input
                 id="contactoEmergencia"
                 name="contactoEmergencia"
                 type="text"
                 value={formData.contactoEmergencia}
                 onChange={handleChange}
                 placeholder="Ana Ruiz · 667 765 4321"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs sm:text-sm text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
               />
             </div>
           </div>
 
           {/* Banner de alerta / error */}
           {alerta.visible && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-sm border-l-4 border-error bg-error-bg px-3.5 py-2.5"
-            >
-              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-error text-blanco">
-                <svg
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  className="h-2.5 w-2.5"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </span>
-              <div className="text-xs leading-snug">
-                <p className="font-bold text-gris-900">{alerta.titulo}</p>
-                <p className="text-error">{alerta.mensaje}</p>
-              </div>
-            </div>
+            <Callout tipo="aviso" titulo={alerta.titulo}>
+              {alerta.mensaje}
+            </Callout>
           )}
-        </div>
+        </Card>
 
         {/* Barra inferior de acciones */}
         <div className="rounded-md border border-gris-100 bg-blanco px-4 py-3 sm:px-6 sm:py-3.5 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={handleSalir}
-            className="min-w-[96px] rounded-sm border border-azul-600 bg-blanco px-5 py-2 text-xs sm:text-sm font-medium text-azul-600 hover:bg-azul-50 transition-colors cursor-pointer"
-          >
+          <Button type="button" variant="outline" onClick={handleSalir}>
             Salir
-          </button>
+          </Button>
 
-          <button
-            type="submit"
-            className="min-w-[110px] rounded-sm bg-azul-600 px-5 py-2 text-xs sm:text-sm font-medium text-blanco hover:bg-azul-700 transition-colors cursor-pointer"
-          >
-            Siguiente
-          </button>
+          <Button type="submit" disabled={guardando}>
+            {guardando ? 'Guardando…' : 'Siguiente'}
+          </Button>
         </div>
       </form>
     </section>

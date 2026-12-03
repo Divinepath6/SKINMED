@@ -1,456 +1,348 @@
-import { useMemo, useState } from 'react';
-import '@/styles/global.css';
-import '@/styles/tailwind.css';
-import '@/styles/tokens.css';
-import { useNavigate } from 'react-router';
+import { useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Cargando, ErrorCarga } from '@/features/expediente/componentes/Estados'
+import { useAsync } from '@/lib/useAsync'
+import { pacientesApi } from './api'
+import type { Paciente } from './tipos'
 
 export type EstadoPaciente =
   | 'Revaloración pendiente'
-  | 'En tratamiento'
   | 'Activo'
-  | 'Alta';
+  | 'Alta'
 
-export interface PacienteItem {
-  folio: string;
-  nombre: string;
-  iniciales: string;
-  edad: number;
-  ultimaVisita: string;
-  diasDesdeUltimaVisita: number;
-  proximaCita: string | null;
-  estado: EstadoPaciente;
+interface PacienteItem {
+  id: number
+  folio: string
+  nombre: string
+  iniciales: string
+  edad: number | null
+  ultimaVisita: string | null
+  diasDesdeUltimaVisita: number | null
+  proximaCita: string | null
+  estado: EstadoPaciente
 }
 
 interface ListaPacientesPageProps {
-  onNuevoPaciente?: () => void;
-  onAbrirExpediente?: (folio: string) => void;
+  onNuevoPaciente?: () => void
+  onAbrirExpediente?: (id: number) => void
 }
 
-const PACIENTES_EJEMPLO: PacienteItem[] = [
-  {
-    folio: 'EXP-2026-0142',
-    nombre: 'María Fernanda López Ruiz',
-    iniciales: 'ML',
-    edad: 35,
-    ultimaVisita: '16/11/2026',
-    diasDesdeUltimaVisita: 16,
-    proximaCita: '26/11/2026',
-    estado: 'Revaloración pendiente',
-  },
-  {
-    folio: 'EXP-2026-0139',
-    nombre: 'José Antonio Ramírez',
-    iniciales: 'JR',
-    edad: 52,
-    ultimaVisita: '14/11/2026',
-    diasDesdeUltimaVisita: 18,
-    proximaCita: '25/11/2026',
-    estado: 'En tratamiento',
-  },
-  {
-    folio: 'EXP-2026-0137',
-    nombre: 'Ana Sofía Beltrán',
-    iniciales: 'AB',
-    edad: 28,
-    ultimaVisita: '12/11/2026',
-    diasDesdeUltimaVisita: 20,
-    proximaCita: '27/11/2026',
-    estado: 'Revaloración pendiente',
-  },
-  {
-    folio: 'EXP-2026-0131',
-    nombre: 'Daniela Ochoa Félix',
-    iniciales: 'DO',
-    edad: 41,
-    ultimaVisita: '03/11/2026',
-    diasDesdeUltimaVisita: 29,
-    proximaCita: null,
-    estado: 'Activo',
-  },
-  {
-    folio: 'EXP-2026-0124',
-    nombre: 'Ricardo Inzunza',
-    iniciales: 'RI',
-    edad: 63,
-    ultimaVisita: '28/10/2026',
-    diasDesdeUltimaVisita: 35,
-    proximaCita: '02/12/2026',
-    estado: 'En tratamiento',
-  },
-  {
-    folio: 'EXP-2026-0098',
-    nombre: 'Luis Carlos Meza',
-    iniciales: 'LM',
-    edad: 47,
-    ultimaVisita: '21/09/2026',
-    diasDesdeUltimaVisita: 72,
-    proximaCita: null,
-    estado: 'Alta',
-  },
-];
+const POR_PAGINA = 10
 
 const ESTADOS_BADGE: Record<EstadoPaciente, string> = {
   'Revaloración pendiente': 'bg-aviso-bg text-aviso',
-  'En tratamiento': 'bg-azul-100 text-azul-700',
   Activo: 'bg-exito-bg text-exito',
   Alta: 'bg-gris-100 text-gris-700',
-};
+}
 
-const PILDORAS_MOVIL: Array<{ label: string; valor: string }> = [
+const ESTADOS_FILTRO: Array<{ label: string; valor: string }> = [
   { label: 'Todos', valor: 'Todos' },
   { label: 'Revaloración', valor: 'Revaloración pendiente' },
-  { label: 'En tratamiento', valor: 'En tratamiento' },
-];
+  { label: 'Activo', valor: 'Activo' },
+  { label: 'Alta', valor: 'Alta' },
+]
+
+function calcularEdad(fechaNacimiento: string | null): number | null {
+  if (!fechaNacimiento) return null
+  const nacimiento = new Date(`${fechaNacimiento}T00:00:00`)
+  if (Number.isNaN(nacimiento.getTime())) return null
+  const hoy = new Date()
+  let edad = hoy.getFullYear() - nacimiento.getFullYear()
+  if (
+    hoy.getMonth() < nacimiento.getMonth() ||
+    (hoy.getMonth() === nacimiento.getMonth() && hoy.getDate() < nacimiento.getDate())
+  ) {
+    edad -= 1
+  }
+  return edad
+}
+
+function fechaCorta(valor: string | null): string | null {
+  if (!valor) return null
+  const soloFecha = /^\d{4}-\d{2}-\d{2}$/.test(valor)
+  const fecha = soloFecha
+    ? new Date(`${valor}T00:00:00`)
+    : new Date(valor)
+  return Number.isNaN(fecha.getTime())
+    ? null
+    : fecha.toLocaleDateString('es-MX')
+}
+
+function convertirPaciente(paciente: Paciente): PacienteItem {
+  const nombre = `${paciente.nombre} ${paciente.apellidos}`.trim()
+  const proximaCita = fechaCorta(paciente.proxima_revaloracion ?? null)
+  const estado: EstadoPaciente = !paciente.activo
+    ? 'Alta'
+    : proximaCita
+      ? 'Revaloración pendiente'
+      : 'Activo'
+  return {
+    id: paciente.id,
+    folio: paciente.folio,
+    nombre,
+    iniciales: nombre
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((parte) => parte[0] ?? '')
+      .join('')
+      .toUpperCase(),
+    edad: calcularEdad(paciente.fecha_nacimiento),
+    ultimaVisita: null,
+    diasDesdeUltimaVisita: null,
+    proximaCita,
+    estado,
+  }
+}
 
 export function ListaPacientesPage({
   onNuevoPaciente,
   onAbrirExpediente,
 }: ListaPacientesPageProps) {
-  const navigate = useNavigate();
-  const [busqueda, setBusqueda] = useState('');
-  const [estadoFiltro, setEstadoFiltro] = useState<string>('Todos');
-  const [ultimaVisitaFiltro, setUltimaVisitaFiltro] = useState<string>('todos');
-  const [pagina, setPagina] = useState<number>(1);
+  const navigate = useNavigate()
+  const datos = useAsync(() => pacientesApi.listar(), [])
+  const [busqueda, setBusqueda] = useState('')
+  const [estadoFiltro, setEstadoFiltro] = useState('Todos')
+  const [ultimaVisitaFiltro, setUltimaVisitaFiltro] = useState('todos')
+  const [pagina, setPagina] = useState(1)
 
-  const totalExpedientes = 128;
-
-  const handleNuevo = () => {
-    if (onNuevoPaciente) {
-      onNuevoPaciente();
-      return;
-    }
-    navigate('/pacientes/nuevo');
-  };
-
-  const handleAbrir = (folio: string) => {
-    if (onAbrirExpediente) {
-      onAbrirExpediente(folio);
-      return;
-    }
-    navigate(`/pacientes/${folio}`);
-  };
+  const pacientes = useMemo(
+    () => (datos.status === 'ok' ? datos.data.map(convertirPaciente) : []),
+    [datos],
+  )
 
   const pacientesFiltrados = useMemo(() => {
-    const termino = busqueda.trim().toLowerCase();
-
-    return PACIENTES_EJEMPLO.filter((paciente) => {
+    const termino = busqueda.trim().toLowerCase()
+    return pacientes.filter((paciente) => {
       const coincideTexto =
         !termino ||
         paciente.nombre.toLowerCase().includes(termino) ||
-        paciente.folio.toLowerCase().includes(termino);
-
+        paciente.folio.toLowerCase().includes(termino)
       const coincideEstado =
-        estadoFiltro === 'Todos' || paciente.estado === estadoFiltro;
-
+        estadoFiltro === 'Todos' || paciente.estado === estadoFiltro
+      const dias = paciente.diasDesdeUltimaVisita
       const coincideFecha =
         ultimaVisitaFiltro === 'todos' ||
-        (ultimaVisitaFiltro === '30' && paciente.diasDesdeUltimaVisita <= 30) ||
-        (ultimaVisitaFiltro === '90' && paciente.diasDesdeUltimaVisita <= 90);
+        (dias !== null &&
+          ((ultimaVisitaFiltro === '30' && dias <= 30) ||
+            (ultimaVisitaFiltro === '90' && dias <= 90)))
+      return coincideTexto && coincideEstado && coincideFecha
+    })
+  }, [busqueda, estadoFiltro, ultimaVisitaFiltro, pacientes])
 
-      return coincideTexto && coincideEstado && coincideFecha;
-    });
-  }, [busqueda, estadoFiltro, ultimaVisitaFiltro]);
+  const totalPaginas = Math.max(1, Math.ceil(pacientesFiltrados.length / POR_PAGINA))
+  const paginaActual = Math.min(pagina, totalPaginas)
+  const pacientesPagina = pacientesFiltrados.slice(
+    (paginaActual - 1) * POR_PAGINA,
+    paginaActual * POR_PAGINA,
+  )
+  const inicio = pacientesFiltrados.length ? (paginaActual - 1) * POR_PAGINA + 1 : 0
+  const fin = Math.min(paginaActual * POR_PAGINA, pacientesFiltrados.length)
 
-  
+  const handleNuevo = () => {
+    if (onNuevoPaciente) {
+      onNuevoPaciente()
+      return
+    }
+    navigate('/pacientes/nuevo')
+  }
+
+  const handleAbrir = (id: number) => {
+    if (onAbrirExpediente) {
+      onAbrirExpediente(id)
+      return
+    }
+    navigate(`/pacientes/${id}`)
+  }
+
+  const irAExpediente = (paciente: PacienteItem) =>
+    onAbrirExpediente ? (
+      <button
+        type="button"
+        onClick={() => handleAbrir(paciente.id)}
+        className="font-semibold text-gris-900 hover:text-azul-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-azul-600"
+      >
+        {paciente.nombre}
+      </button>
+    ) : (
+      <Link
+        to={`/pacientes/${paciente.id}`}
+        className="font-semibold text-gris-900 hover:text-azul-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-azul-600"
+      >
+        {paciente.nombre}
+      </Link>
+    )
+
+  if (datos.status === 'loading') return <Cargando texto="Cargando pacientes…" />
+  if (datos.status === 'error') {
+    return <ErrorCarga error={datos.error} onReintentar={datos.recargar} />
+  }
 
   return (
-    <section className="w-full max-w-[1200px] mx-auto space-y-4 sm:space-y-5 font-sans text-gris-900">
-      {/* Cabecera: Título, contador y botón principal */}
-      <header className="flex items-start sm:items-center justify-between gap-3">
+    <section className="mx-auto w-full max-w-[1200px] space-y-5 font-sans text-gris-900">
+      <header className="flex items-start justify-between gap-3 sm:items-center">
         <div>
-          <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-gris-900 leading-tight">
+          <h1 className="font-display text-2xl font-bold tracking-tight sm:text-[28px]">
             Pacientes
           </h1>
-          <p className="text-xs sm:text-sm text-gris-500 mt-0.5">
-            <span>{totalExpedientes} expedientes</span>
-            <span className="hidden sm:inline"> · ordenados por folio</span>
+          <p className="mt-0.5 text-xs text-gris-500 sm:text-sm">
+            {pacientes.length} {pacientes.length === 1 ? 'expediente' : 'expedientes'}
           </p>
         </div>
-
-        {/* Botón móvil (+ Nuevo) y botón escritorio (+ Nuevo paciente) */}
-        <button
-          type="button"
-          onClick={handleNuevo}
-          className="inline-flex items-center gap-1.5 rounded-sm bg-azul-600 px-3.5 py-2 text-xs sm:text-sm font-medium text-blanco hover:bg-azul-700 transition-colors cursor-pointer shrink-0"
-        >
-          <span aria-hidden="true" className="text-base leading-none">
-            +
-          </span>
-          <span className="sm:hidden">Nuevo</span>
+        <Button onClick={handleNuevo} className="shrink-0">
+          + <span className="sm:hidden">Nuevo</span>
           <span className="hidden sm:inline">Nuevo paciente</span>
-        </button>
+        </Button>
       </header>
 
-      {/* Banner de aviso: Revaloraciones de la semana */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+        <div className="sm:col-span-6">
+          <Label htmlFor="buscar-paciente">Buscar paciente</Label>
+          <Input
+            id="buscar-paciente"
+            type="search"
+            value={busqueda}
+            onChange={(e) => {
+              setBusqueda(e.target.value)
+              setPagina(1)
+            }}
+            placeholder="Nombre o folio…"
+          />
+        </div>
+        <div className="hidden sm:block sm:col-span-3">
+          <Label htmlFor="filtro-estado">Estado</Label>
+          <select
+            id="filtro-estado"
+            value={estadoFiltro}
+            onChange={(e) => {
+              setEstadoFiltro(e.target.value)
+              setPagina(1)
+            }}
+            className="h-11 w-full rounded-md border border-gris-300 bg-blanco px-3 text-sm text-gris-900 focus:border-azul-600 focus:outline-none focus:ring-2 focus:ring-azul-100"
+          >
+            {ESTADOS_FILTRO.map(({ label, valor }) => (
+              <option key={valor} value={valor}>{label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="hidden sm:block sm:col-span-3">
+          <Label htmlFor="filtro-ultima-visita">Última visita</Label>
+          <select
+            id="filtro-ultima-visita"
+            value={ultimaVisitaFiltro}
+            onChange={(e) => {
+              setUltimaVisitaFiltro(e.target.value)
+              setPagina(1)
+            }}
+            className="h-11 w-full rounded-md border border-gris-300 bg-blanco px-3 text-sm text-gris-900 focus:border-azul-600 focus:outline-none focus:ring-2 focus:ring-azul-100"
+          >
+            <option value="todos">Todos</option>
+            <option value="30">Últimos 30 días</option>
+            <option value="90">Últimos 90 días</option>
+          </select>
+        </div>
+      </div>
+
       <div
-        role="status"
-        className="flex items-start gap-3 rounded-md bg-aviso-bg px-3.5 py-3 sm:px-4 sm:py-3.5 text-aviso"
+        role="group"
+        aria-label="Filtrar por estado"
+        className="flex items-center gap-2 overflow-x-auto pb-1 sm:hidden"
       >
-        <span
-          aria-hidden="true"
-          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-aviso text-blanco text-xs font-bold"
-        >
-          !
-        </span>
-        <div className="text-xs sm:text-sm leading-snug">
-          <p className="font-semibold text-gris-900">
-            <span className="sm:hidden">3 revaloraciones esta semana</span>
-            <span className="hidden sm:inline">
-              3 pacientes con revaloración esta semana
-            </span>
-          </p>
-          <p className="text-aviso mt-0.5">
-            <span className="sm:hidden">Citas antes del viernes 27 nov.</span>
-            <span className="hidden sm:inline">
-              María Fernanda López, José Antonio Ramírez y Ana Sofía Beltrán
-              tienen cita antes del viernes 27 nov.
-            </span>
-          </p>
-        </div>
+        {ESTADOS_FILTRO.map(({ label, valor }) => (
+          <Button
+            key={valor}
+            type="button"
+            size="sm"
+            variant={estadoFiltro === valor ? 'default' : 'outline'}
+            onClick={() => {
+              setEstadoFiltro(valor)
+              setPagina(1)
+            }}
+            className="h-9 shrink-0 rounded-full"
+          >
+            {label}
+          </Button>
+        ))}
       </div>
 
-      {/* Barra de búsqueda y filtros */}
-      <div className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-          {/* Buscador */}
-          <div className="sm:col-span-6">
-            <label
-              htmlFor="buscar-paciente"
-              className="block text-xs font-semibold text-gris-700 mb-1"
-            >
-              Buscar paciente
-            </label>
-            <input
-              id="buscar-paciente"
-              type="search"
-              value={busqueda}
-              onChange={(e) => {
-                setBusqueda(e.target.value);
-                setPagina(1);
-              }}
-              placeholder="Nombre o folio..."
-              className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-sm text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
-            />
-          </div>
-
-          {/* Selector Estado (Tablet y Escritorio) */}
-          <div className="hidden sm:block sm:col-span-3">
-            <label
-              htmlFor="filtro-estado"
-              className="block text-xs font-semibold text-gris-700 mb-1"
-            >
-              Estado
-            </label>
-            <select
-              id="filtro-estado"
-              value={estadoFiltro}
-              onChange={(e) => {
-                setEstadoFiltro(e.target.value);
-                setPagina(1);
-              }}
-              className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-sm text-gris-900 focus:border-azul-600 focus:outline-none"
-            >
-              <option value="Todos">Todos</option>
-              <option value="Revaloración pendiente">
-                Revaloración pendiente
-              </option>
-              <option value="En tratamiento">En tratamiento</option>
-              <option value="Activo">Activo</option>
-              <option value="Alta">Alta</option>
-            </select>
-          </div>
-
-          {/* Selector Última visita (Tablet y Escritorio) */}
-          <div className="hidden sm:block sm:col-span-3">
-            <label
-              htmlFor="filtro-ultima-visita"
-              className="block text-xs font-semibold text-gris-700 mb-1"
-            >
-              Última visita
-            </label>
-            <select
-              id="filtro-ultima-visita"
-              value={ultimaVisitaFiltro}
-              onChange={(e) => {
-                setUltimaVisitaFiltro(e.target.value);
-                setPagina(1);
-              }}
-              className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-sm text-gris-900 focus:border-azul-600 focus:outline-none"
-            >
-              <option value="todos">Últimos 30 días</option>
-              <option value="30">Últimos 30 días (estricto)</option>
-              <option value="90">Últimos 90 días</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Píldoras rápidas de filtro (solo Celular < 640px) */}
-        <div
-          role="group"
-          aria-label="Filtrar por estado"
-          className="flex sm:hidden items-center gap-2 overflow-x-auto pb-1"
-        >
-          {PILDORAS_MOVIL.map((pill) => {
-            const activo = estadoFiltro === pill.valor;
-            return (
-              <button
-                key={pill.valor}
-                type="button"
-                onClick={() => {
-                  setEstadoFiltro(pill.valor);
-                  setPagina(1);
-                }}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  activo
-                    ? 'bg-azul-600 text-blanco'
-                    : 'bg-blanco border border-gris-300 text-gris-700 hover:bg-gris-50'
-                }`}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* VISTA MÓVIL Y TABLET VERTICAL (< 768px): Lista de tarjetas */}
-      <div className="md:hidden space-y-2.5">
-        {pacientesFiltrados.length === 0 ? (
-          <div className="rounded-md border border-gris-100 bg-blanco p-6 text-center text-sm text-gris-500">
+      <div className="space-y-2.5 md:hidden">
+        {pacientesPagina.length === 0 ? (
+          <Card className="p-6 text-center text-sm text-gris-500">
             No se encontraron pacientes con los filtros seleccionados.
-          </div>
+          </Card>
         ) : (
-          pacientesFiltrados.map((paciente) => (
-            <button
-              key={paciente.folio}
-              type="button"
-              onClick={() => handleAbrir(paciente.folio)}
-              className="w-full text-left flex items-center justify-between gap-3 rounded-md border border-gris-100 bg-blanco p-3.5 hover:border-azul-300 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                {/* Avatar circular rosa */}
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rosa-100 text-rosa-700 text-xs font-bold">
+          pacientesPagina.map((paciente) => (
+            <Card key={paciente.id} className="flex items-center justify-between gap-3 p-3.5">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rosa-100 text-xs font-bold text-rosa-700">
                   {paciente.iniciales}
                 </div>
-
-                {/* Datos principales */}
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-gris-900 truncate">
-                    {paciente.nombre}
+                  <p className="truncate text-sm">{irAExpediente(paciente)}</p>
+                  <p className="mt-0.5 font-mono text-xs text-gris-500">
+                    {paciente.folio} · {paciente.edad === null ? 'Edad no registrada' : `${paciente.edad} años`}
                   </p>
-                  <p className="font-mono text-xs text-gris-500 mt-0.5">
-                    {paciente.folio} · {paciente.edad} años
-                  </p>
-                  <div className="mt-1.5">
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                        ESTADOS_BADGE[paciente.estado]
-                      }`}
-                    >
-                      {paciente.estado}
-                    </span>
-                  </div>
+                  <span className={`mt-1.5 inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-medium ${ESTADOS_BADGE[paciente.estado]}`}>
+                    {paciente.estado}
+                  </span>
                 </div>
               </div>
-
-              {/* Chevron derecha */}
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-gris-500"
-              >
-                <path
-                  d="M7.5 5L12.5 10L7.5 15"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
+              {!onAbrirExpediente && (
+                <Link
+                  aria-label={`Abrir expediente de ${paciente.nombre}`}
+                  to={`/pacientes/${paciente.id}`}
+                  className="shrink-0 text-lg text-azul-600"
+                >
+                  &rsaquo;
+                </Link>
+              )}
+            </Card>
           ))
         )}
       </div>
 
-      {/* VISTA TABLET HORIZONTAL Y ESCRITORIO (>= 768px): Tabla estructurada */}
-      <div className="hidden md:block rounded-md border border-gris-100 bg-blanco overflow-hidden">
+      <Card className="hidden overflow-hidden p-0 md:block">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-gris-100 bg-gris-50 text-[11px] font-semibold uppercase tracking-wider text-gris-500">
-                <th className="py-3 px-4">Folio</th>
-                <th className="py-3 px-4">Paciente</th>
-                <th className="hidden lg:table-cell py-3 px-4">Edad</th>
-                <th className="hidden lg:table-cell py-3 px-4">
-                  Última visita
-                </th>
-                <th className="py-3 px-4">Próxima cita</th>
-                <th className="py-3 px-4">Estado</th>
-                <th className="py-3 px-4 text-right">
-                  <span className="sr-only">Acciones</span>
-                </th>
+                <th className="px-4 py-3">Folio</th>
+                <th className="px-4 py-3">Paciente</th>
+                <th className="hidden px-4 py-3 lg:table-cell">Edad</th>
+                <th className="hidden px-4 py-3 lg:table-cell">Última visita</th>
+                <th className="px-4 py-3">Próxima cita</th>
+                <th className="px-4 py-3">Estado</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gris-100 text-sm">
-              {pacientesFiltrados.length === 0 ? (
+              {pacientesPagina.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={7}
-                    className="py-8 px-4 text-center text-sm text-gris-500"
-                  >
+                  <td colSpan={6} className="px-4 py-8 text-center text-gris-500">
                     No se encontraron pacientes con los filtros seleccionados.
                   </td>
                 </tr>
               ) : (
-                pacientesFiltrados.map((paciente) => (
-                  <tr
-                    key={paciente.folio}
-                    onClick={() => handleAbrir(paciente.folio)}
-                    className="hover:bg-gris-50 transition-colors cursor-pointer"
-                  >
-                    <td className="py-3.5 px-4 font-mono text-xs text-gris-700 whitespace-nowrap">
+                pacientesPagina.map((paciente) => (
+                  <tr key={paciente.id} className="hover:bg-gris-50">
+                    <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-gris-700">
                       {paciente.folio}
                     </td>
-                    <td className="py-3.5 px-4 font-semibold text-gris-900 whitespace-nowrap">
-                      {paciente.nombre}
+                    <td className="whitespace-nowrap px-4 py-3.5">{irAExpediente(paciente)}</td>
+                    <td className="hidden px-4 py-3.5 text-gris-700 lg:table-cell">
+                      {paciente.edad ?? '—'}
                     </td>
-                    <td className="hidden lg:table-cell py-3.5 px-4 text-gris-700">
-                      {paciente.edad}
+                    <td className="hidden whitespace-nowrap px-4 py-3.5 font-mono text-xs text-gris-700 lg:table-cell">
+                      {paciente.ultimaVisita ?? '—'}
                     </td>
-                    <td className="hidden lg:table-cell py-3.5 px-4 font-mono text-xs text-gris-700 whitespace-nowrap">
-                      {paciente.ultimaVisita}
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-xs text-gris-700 whitespace-nowrap">
+                    <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-gris-700">
                       {paciente.proximaCita ?? '—'}
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                          ESTADOS_BADGE[paciente.estado]
-                        }`}
-                      >
+                    <td className="whitespace-nowrap px-4 py-3.5">
+                      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${ESTADOS_BADGE[paciente.estado]}`}>
                         {paciente.estado}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      {/* Texto "Abrir" en Escritorio 1440 */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleAbrir(paciente.folio);
-                        }}
-                        className="hidden lg:inline text-xs font-semibold text-azul-600 hover:text-azul-700 cursor-pointer"
-                      >
-                        Abrir
-                      </button>
-                      {/* Chevron ">" en Tablet Horizontal */}
-                      <span
-                        aria-hidden="true"
-                        className="lg:hidden text-azul-600 font-semibold"
-                      >
-                        &rsaquo;
                       </span>
                     </td>
                   </tr>
@@ -459,35 +351,31 @@ export function ListaPacientesPage({
             </tbody>
           </table>
         </div>
+      </Card>
 
-        {/* Pie de tabla y paginación */}
-        <div className="flex items-center justify-between border-t border-gris-100 px-4 py-3 text-xs text-gris-500">
-          <p>
-            Mostrando {pacientesFiltrados.length} de {totalExpedientes} · Datos
-            de ejemplo
-          </p>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={pagina <= 1}
-              onClick={() => setPagina((prev) => Math.max(1, prev - 1))}
-              className="rounded-sm border border-gris-300 bg-blanco px-3 py-1.5 font-medium text-gris-700 hover:bg-gris-50 disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              Anterior
-            </button>
-            <button
-              type="button"
-              onClick={() => setPagina((prev) => prev + 1)}
-              className="rounded-sm border border-gris-300 bg-blanco px-3 py-1.5 font-medium text-gris-700 hover:bg-gris-50 transition-colors cursor-pointer"
-            >
-              Siguiente
-            </button>
-          </div>
+      <footer className="flex items-center justify-between gap-3 text-xs text-gris-500">
+        <p>Mostrando {inicio}–{fin} de {pacientesFiltrados.length} pacientes</p>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={paginaActual <= 1}
+            onClick={() => setPagina((actual) => Math.max(1, actual - 1))}
+          >
+            Anterior
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={paginaActual >= totalPaginas}
+            onClick={() => setPagina((actual) => Math.min(totalPaginas, actual + 1))}
+          >
+            Siguiente
+          </Button>
         </div>
-      </div>
+      </footer>
     </section>
-  );
+  )
 }
 
-export default ListaPacientesPage;
+export default ListaPacientesPage

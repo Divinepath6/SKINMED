@@ -1,17 +1,20 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
-import '@/styles/global.css';
-import '@/styles/tailwind.css';
-import '@/styles/tokens.css';
+import { Button } from '@/components/ui/button';
+import { Callout } from '@/components/ui/callout';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { accesoApi, mensajeDeError } from './api';
 
 interface RegistroFormData {
   nombres: string;
   apellidoPaterno: string;
   apellidoMaterno: string;
   cedulaProfesional: string;
-  curp: string;
-  institucionEducativa: string;
-  rfc: string;
+  correo: string;
+  contrasena: string;
+  confirmarContrasena: string;
 }
 
 interface AlertState {
@@ -36,9 +39,9 @@ export const RegistroPage: React.FC<RegistroPageProps> = ({
     apellidoPaterno: '',
     apellidoMaterno: '',
     cedulaProfesional: '',
-    curp: '',
-    institucionEducativa: '',
-    rfc: '',
+    correo: '',
+    contrasena: '',
+    confirmarContrasena: '',
   });
 
   const [alerta, setAlerta] = useState<AlertState>({
@@ -51,12 +54,9 @@ export const RegistroPage: React.FC<RegistroPageProps> = ({
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
-    const formattedValue =
-      name === 'curp' || name === 'rfc' ? value.toUpperCase() : value;
-
     setFormData((prev) => ({
       ...prev,
-      [name]: formattedValue,
+      [name]: value,
     }));
 
     if (alerta.visible) {
@@ -68,34 +68,41 @@ export const RegistroPage: React.FC<RegistroPageProps> = ({
     if (
       !formData.nombres.trim() ||
       !formData.apellidoPaterno.trim() ||
-      !formData.apellidoMaterno.trim() ||
-      !formData.cedulaProfesional.trim() ||
-      !formData.curp.trim() ||
-      !formData.institucionEducativa.trim() ||
-      !formData.rfc.trim()
+      !formData.correo.trim() ||
+      !formData.contrasena ||
+      !formData.confirmarContrasena
     ) {
       setAlerta({
         visible: true,
         titulo: 'Campos incompletos',
-        mensaje: 'Por favor completa todos los campos requeridos para continuar.',
+        mensaje: 'Completa tu nombre, correo, contraseña y confirmación.',
       });
       return false;
     }
 
-    if (formData.curp.trim().length !== 18) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.correo.trim())) {
       setAlerta({
         visible: true,
-        titulo: 'CURP inválida',
-        mensaje: 'La CURP debe contener exactamente 18 caracteres.',
+        titulo: 'Correo inválido',
+        mensaje: 'Ingresa un formato de correo válido.',
       });
       return false;
     }
 
-    if (formData.rfc.trim().length < 12 || formData.rfc.trim().length > 13) {
+    if (formData.contrasena.length < 8) {
       setAlerta({
         visible: true,
-        titulo: 'RFC inválido',
-        mensaje: 'El RFC debe contener 12 o 13 caracteres.',
+        titulo: 'Contraseña demasiado corta',
+        mensaje: 'La contraseña debe tener al menos 8 caracteres.',
+      });
+      return false;
+    }
+
+    if (formData.contrasena !== formData.confirmarContrasena) {
+      setAlerta({
+        visible: true,
+        titulo: 'Las contraseñas no coinciden',
+        mensaje: 'Confirma la contraseña que escribiste.',
       });
       return false;
     }
@@ -109,16 +116,29 @@ export const RegistroPage: React.FC<RegistroPageProps> = ({
 
     setIsSubmitting(true);
     try {
+      await accesoApi.registrar({
+        nombre: [
+          formData.nombres,
+          formData.apellidoPaterno,
+          formData.apellidoMaterno,
+        ]
+          .map((parte) => parte.trim())
+          .filter(Boolean)
+          .join(' '),
+        correo: formData.correo.trim(),
+        contraseña: formData.contrasena,
+        cedula_profesional: formData.cedulaProfesional.trim() || undefined,
+      });
       if (onSuccess) {
         onSuccess(formData);
         return;
       }
-      navigate('/');
-    } catch {
+      navigate('/login', { state: { registroExitoso: true } });
+    } catch (error) {
       setAlerta({
         visible: true,
         titulo: 'Error al registrar',
-        mensaje: 'No se pudo crear la cuenta. Inténtalo de nuevo más tarde.',
+        mensaje: mensajeDeError(error),
       });
     } finally {
       setIsSubmitting(false);
@@ -135,7 +155,7 @@ export const RegistroPage: React.FC<RegistroPageProps> = ({
 
   return (
     <div className="min-h-screen w-full bg-gris-50 flex flex-col items-center justify-start sm:justify-center sm:p-6 font-sans text-gris-900">
-      <div className="w-full sm:max-w-[540px] bg-blanco sm:rounded-lg sm:border sm:border-gris-100 overflow-hidden min-h-screen sm:min-h-0 flex flex-col">
+      <Card className="min-h-screen w-full overflow-hidden p-0 sm:min-h-0 sm:max-w-[540px]">
         {/* Cabecera SKINMED */}
         <div className="sm:p-3 sm:pb-0">
           <header className="w-full bg-gris-700 py-3.5 px-4 flex items-center justify-center sm:rounded-sm">
@@ -154,75 +174,49 @@ export const RegistroPage: React.FC<RegistroPageProps> = ({
           <div className="space-y-4">
             {/* Nombre(s) */}
             <div>
-              <label
-                htmlFor="nombres"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                Nombre(s)
-              </label>
-              <input
+              <Label htmlFor="nombres" requerido>Nombre(s)</Label>
+              <Input
                 id="nombres"
                 name="nombres"
                 type="text"
                 value={formData.nombres}
                 onChange={handleChange}
                 placeholder="María Fernanda"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
               />
-              <p className="mt-1 text-[11px] text-gris-500">Texto de ayuda</p>
             </div>
 
             {/* Apellido Paterno y Materno */}
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
               <div>
-                <label
-                  htmlFor="apellidoPaterno"
-                  className="block text-xs font-semibold text-gris-900 mb-1"
-                >
-                  Apellido Paterno
-                </label>
-                <input
+                <Label htmlFor="apellidoPaterno" requerido>Apellido paterno</Label>
+                <Input
                   id="apellidoPaterno"
                   name="apellidoPaterno"
                   type="text"
                   value={formData.apellidoPaterno}
                   onChange={handleChange}
                   placeholder="López"
-                  className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
                 />
-                <p className="mt-1 text-[11px] text-gris-500">Texto de ayuda</p>
               </div>
 
               <div>
-                <label
-                  htmlFor="apellidoMaterno"
-                  className="block text-xs font-semibold text-gris-900 mb-1"
-                >
-                  Apellido Materno
-                </label>
-                <input
+                <Label htmlFor="apellidoMaterno">Apellido materno</Label>
+                <Input
                   id="apellidoMaterno"
                   name="apellidoMaterno"
                   type="text"
                   value={formData.apellidoMaterno}
                   onChange={handleChange}
                   placeholder="Ruiz"
-                  className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
                 />
-                <p className="mt-1 text-[11px] text-gris-500">Texto de ayuda</p>
               </div>
             </div>
 
-            {/* Cédula Profesional y CURP */}
+            {/* Cédula profesional opcional */}
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
               <div>
-                <label
-                  htmlFor="cedulaProfesional"
-                  className="block text-xs font-semibold text-gris-900 mb-1"
-                >
-                  Cédula Profesional
-                </label>
-                <input
+                <Label htmlFor="cedulaProfesional">Cédula profesional (opcional)</Label>
+                <Input
                   id="cedulaProfesional"
                   name="cedulaProfesional"
                   type="text"
@@ -230,122 +224,75 @@ export const RegistroPage: React.FC<RegistroPageProps> = ({
                   value={formData.cedulaProfesional}
                   onChange={handleChange}
                   placeholder="1991558"
-                  className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs text-gris-900 placeholder:text-gris-500 focus:border-azul-600 focus:outline-none"
                 />
-                <p className="mt-1 text-[11px] text-gris-500">Texto de ayuda</p>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="curp"
-                  className="block text-xs font-semibold text-gris-900 mb-1"
-                >
-                  CURP
-                </label>
-                <input
-                  id="curp"
-                  name="curp"
-                  type="text"
-                  maxLength={18}
-                  value={formData.curp}
-                  onChange={handleChange}
-                  placeholder="XXXX000000XXXXXX00"
-                  className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 font-mono text-xs text-gris-900 placeholder:text-gris-500 uppercase focus:border-azul-600 focus:outline-none"
-                />
-                <p className="mt-1 text-[11px] text-gris-500">Texto de ayuda</p>
               </div>
             </div>
 
-            {/* INSTITUCIÓN EDUCATIVA */}
             <div>
-              <label
-                htmlFor="institucionEducativa"
-                className="block text-[11px] font-bold uppercase tracking-wide text-rosa-700 mb-1"
-              >
-                INSTITUCIÓN EDUCATIVA
-              </label>
-              <input
-                id="institucionEducativa"
-                name="institucionEducativa"
-                type="text"
-                value={formData.institucionEducativa}
+              <Label htmlFor="correo" requerido>Correo electrónico</Label>
+              <Input
+                id="correo"
+                name="correo"
+                type="email"
+                autoComplete="email"
+                required
+                value={formData.correo}
                 onChange={handleChange}
-                placeholder="Universidad o institución de egreso"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 text-xs text-gris-900 placeholder:text-gris-500 focus:border-rosa-700 focus:outline-none"
+                placeholder="nombre@correo.com"
               />
-              <p className="mt-1 text-[11px] text-gris-500">Texto de ayuda</p>
             </div>
 
-            {/* RFC */}
             <div>
-              <label
-                htmlFor="rfc"
-                className="block text-xs font-semibold text-gris-900 mb-1"
-              >
-                RFC
-              </label>
-              <input
-                id="rfc"
-                name="rfc"
-                type="text"
-                maxLength={13}
-                value={formData.rfc}
+              <Label htmlFor="contrasena" requerido>Contraseña</Label>
+              <Input
+                id="contrasena"
+                name="contrasena"
+                type="password"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                value={formData.contrasena}
                 onChange={handleChange}
-                placeholder="XXXX000000XXX"
-                className="w-full rounded-sm border border-gris-300 bg-blanco px-3 py-2 font-mono text-xs text-gris-900 placeholder:text-gris-500 uppercase focus:border-azul-600 focus:outline-none"
+                placeholder="Mínimo 8 caracteres"
               />
-              <p className="mt-1 text-[11px] text-gris-500">Texto de ayuda</p>
+            </div>
+
+            <div>
+              <Label htmlFor="confirmarContrasena" requerido>Confirmar contraseña</Label>
+              <Input
+                id="confirmarContrasena"
+                name="confirmarContrasena"
+                type="password"
+                autoComplete="new-password"
+                required
+                value={formData.confirmarContrasena}
+                onChange={handleChange}
+              />
             </div>
 
             {/* Banner de alerta / error */}
             {alerta.visible && (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 rounded-sm border-l-4 border-error bg-error-bg px-3.5 py-2.5 text-left"
-              >
-                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-error text-blanco">
-                  <svg
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    className="h-2.5 w-2.5"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </span>
-                <div className="text-xs leading-snug">
-                  <p className="font-bold text-gris-900">{alerta.titulo}</p>
-                  <p className="text-error">{alerta.mensaje}</p>
-                </div>
-              </div>
+              <Callout tipo="aviso" titulo={alerta.titulo}>
+                {alerta.mensaje}
+              </Callout>
             )}
           </div>
 
           {/* Botonera inferior */}
           <div className="pt-3 flex items-center justify-between gap-4">
-            <button
-              type="button"
-              onClick={handleSalir}
-              className="min-w-[96px] rounded-sm border border-azul-600 bg-blanco px-5 py-2 text-xs font-medium text-azul-600 hover:bg-azul-50 transition-colors cursor-pointer"
-            >
+            <Button type="button" variant="outline" onClick={handleSalir}>
               Salir
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="submit"
               disabled={isSubmitting}
-              className="min-w-[110px] rounded-sm bg-azul-600 px-5 py-2 text-xs font-medium text-blanco hover:bg-azul-700 disabled:opacity-60 transition-colors cursor-pointer"
             >
               {isSubmitting ? 'Registrando...' : 'Registrarse'}
-            </button>
+            </Button>
           </div>
         </form>
-      </div>
+      </Card>
     </div>
   );
 };
