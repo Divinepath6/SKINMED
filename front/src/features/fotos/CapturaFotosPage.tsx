@@ -8,6 +8,7 @@ import { fotosApi } from '@/features/fotos/api'
 import type { Angulo } from '@/features/fotos/tipos'
 import { ANGULOS } from '@/features/fotos/tipos'
 import { Camara } from '@/features/fotos/componentes/Camara'
+import { motivoBloqueo } from '@/features/fotos/componentes/Autorizacion'
 import { ApiError } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -45,7 +46,8 @@ export function CapturaFotosPage() {
   if (estado.status === 'error') return <ErrorCarga error={estado.error} onReintentar={estado.recargar} />
 
   const [paciente, autorizacion, consultas] = estado.data
-  const bloqueada = !autorizacion || bloqueadaPorServidor
+  const bloqueada = autorizacion.estado !== 'autorizada' || bloqueadaPorServidor
+  const motivo = motivoBloqueo(bloqueadaPorServidor ? { estado: 'sin-firma' } : autorizacion)
   const listas = ANGULOS.filter((a) => tomadas[a.valor]).map((a) => a.valor)
   const completas = listas.length === ANGULOS.length
   const galeria = `/pacientes/${id}/fotos`
@@ -122,10 +124,10 @@ export function CapturaFotosPage() {
       />
       {encabezado}
 
-      {bloqueada ? (
+      {bloqueada || autorizacion.estado !== 'autorizada' ? (
         <>
-          <Callout tipo="aviso" titulo="Falta la autorización de fotografías" className="mt-6">
-            No se pueden tomar fotos sin la firma del paciente. Pide que firme la autorización en la tablet.
+          <Callout tipo="aviso" titulo={motivo.titulo} className="mt-6">
+            {motivo.texto}
           </Callout>
           <Card className="mt-6 flex flex-col items-center gap-3 py-12 text-center">
             <div className="flex size-14 items-center justify-center rounded-full bg-gris-100">
@@ -136,7 +138,7 @@ export function CapturaFotosPage() {
               Para proteger al paciente, las fotos solo se toman después de que firma la autorización de uso clínico.
             </p>
             <Button asChild className="mt-2">
-              <Link to={`/pacientes/${id}/consentimientos`}>Ir a firmar autorización</Link>
+              <Link to={`/captura/${id}/autorizacion-fotos`}>Firmar autorización en tablet</Link>
             </Button>
           </Card>
         </>

@@ -15,10 +15,15 @@ npm run build    # revisa tipos y genera la versión de producción
 
 ### Datos de prueba de fotos
 
-Con `VITE_USAR_MOCK=true`, el paciente 142 tiene 3 sesiones de fotos (imágenes de relleno, no son fotos reales). Para ver los otros estados, agrega a la URL:
+Con `VITE_USAR_MOCK=true`, el paciente 142 tiene 3 sesiones de fotos (imágenes de relleno, no son fotos reales).
 
+La autorización de fotos sale del módulo de consentimientos (una sola fuente). Solo cuenta un **Sí**: un **No**, una respuesta que el servidor no guardó o la falta de firma bloquean la captura. En los datos de prueba de consentimientos la paciente 142 firmó que **no** autoriza, así que la captura empieza bloqueada. Para probar:
+
+- `/pacientes/142/fotos/captura?escenario=autorizada`: permite tomar fotos sin pasar por la firma de prueba.
+- Flujo completo: en la captura bloqueada toca "Firmar autorización en tablet", responde **Sí** y firma; después regresa con el botón Atrás del navegador (sin recargar, porque los datos de prueba viven en memoria).
 - `/pacientes/142/fotos?escenario=vacio`: paciente sin fotos (estado vacío).
-- `/pacientes/142/fotos/captura?escenario=sin-autorizacion`: captura bloqueada porque falta la autorización.
+
+Con el backend real la captura queda bloqueada hasta que el servidor guarde la respuesta de la autorización (issue #6).
 
 La cámara del navegador solo funciona en `localhost` o con HTTPS. Desde la tablet por IP local (`http://192.168…`) se usa el botón de la cámara, que abre la app de cámara del sistema.
 
