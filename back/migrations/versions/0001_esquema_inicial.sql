@@ -1,0 +1,145 @@
+-- SKINMED: clinical files and photographic evidence (NOM-004)
+-- PostgreSQL 14+. Run on an empty database: psql -d skinmed -f db/schema.sql
+
+-- Doctors (the only users who log in)
+CREATE TABLE usuarios (
+    id                  INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nombre              VARCHAR(150) NOT NULL,
+    correo              VARCHAR(150) NOT NULL UNIQUE,
+    password_hash       VARCHAR(255) NOT NULL,
+    cedula_profesional  VARCHAR(20),
+    activo              BOOLEAN      NOT NULL DEFAULT TRUE,
+    creado_en           TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+CREATE SEQUENCE pacientes_folio_seq;
+
+CREATE TABLE pacientes (
+    id                INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    folio             VARCHAR(12)  NOT NULL UNIQUE
+                      DEFAULT ('PAC-' || lpad(nextval('pacientes_folio_seq')::text, 6, '0')),
+    fecha_registro    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    nombre            VARCHAR(100) NOT NULL,
+    apellidos         VARCHAR(150) NOT NULL,
+    fecha_nacimiento  DATE,
+    sexo              CHAR(1) CHECK (sexo IN ('F', 'M', 'O')),
+    telefono          VARCHAR(20),
+    correo            VARCHAR(150),
+    domicilio         TEXT,
+    ocupacion         VARCHAR(100),
+    estado_civil      VARCHAR(30),
+    contacto_emergencia VARCHAR(200),
+    alergias          TEXT,
+    activo            BOOLEAN      NOT NULL DEFAULT TRUE
+);
+CREATE INDEX ix_pacientes_nombre ON pacientes (apellidos, nombre);
+
+-- NOM-004 clinical history: one per patient
+CREATE TABLE historias_clinicas (
+    id                                INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    paciente_id                       INTEGER NOT NULL UNIQUE REFERENCES pacientes (id) ON DELETE RESTRICT,
+    medico_id                         INTEGER NOT NULL REFERENCES usuarios (id),
+    fecha                             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    antecedentes_heredofamiliares     TEXT,
+    antecedentes_patologicos          TEXT,
+    antecedentes_no_patologicos       TEXT,
+    antecedentes_gineco_obstetricos   TEXT,
+    padecimiento_actual               TEXT,
+    peso_kg                           NUMERIC(5, 2),
+    talla_cm                          NUMERIC(5, 1),
+    presion_arterial                  VARCHAR(10),
+    frecuencia_cardiaca               SMALLINT,
+    frecuencia_respiratoria           SMALLINT,
+    temperatura_c                     NUMERIC(4, 1),
+    exploracion_fisica                TEXT,
+    diagnostico                       TEXT,
+    plan_tratamiento                  TEXT,
+    pronostico                        TEXT
+);
+
+-- Evolution notes: never edited; a correction is a new note pointing to the one it corrects
+CREATE TABLE notas_evolucion (
+    id                   INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    paciente_id          INTEGER NOT NULL REFERENCES pacientes (id) ON DELETE RESTRICT,
+    medico_id            INTEGER NOT NULL REFERENCES usuarios (id),
+    fecha                TIMESTAMPTZ NOT NULL DEFAULT now(),
+    evolucion            TEXT NOT NULL,
+    presion_arterial     VARCHAR(10),
+    frecuencia_cardiaca  SMALLINT,
+    temperatura_c        NUMERIC(4, 1),
+    peso_kg              NUMERIC(5, 2),
+    diagnostico          TEXT,
+    plan                 TEXT,
+    corrige_nota_id      INTEGER REFERENCES notas_evolucion (id)
+);
+CREATE INDEX ix_notas_paciente_fecha ON notas_evolucion (paciente_id, fecha);
+
+CREATE TABLE procedimientos (
+    id             INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nota_id        INTEGER NOT NULL REFERENCES notas_evolucion (id) ON DELETE RESTRICT,
+    zona           VARCHAR(100) NOT NULL,
+    producto       VARCHAR(150) NOT NULL,
+    cantidad       NUMERIC(8, 2) NOT NULL CHECK (cantidad > 0),
+    unidad         VARCHAR(20) NOT NULL,
+    observaciones  TEXT
+);
+CREATE INDEX ix_procedimientos_nota ON procedimientos (nota_id);
+
+-- Signed letters: one per treatment, plus the photo authorization ('fotografia')
+CREATE TABLE consentimientos (
+    id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    paciente_id  INTEGER NOT NULL REFERENCES pacientes (id) ON DELETE RESTRICT,
+    medico_id    INTEGER NOT NULL REFERENCES usuarios (id),
+    tipo         VARCHAR(20) NOT NULL CHECK (tipo IN ('tratamiento', 'fotografia')),
+    tratamiento  VARCHAR(150),
+    texto_carta  TEXT NOT NULL,
+    firma_ruta   VARCHAR(255) NOT NULL,  -- signature PNG lives in file storage
+    fecha_firma  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (tipo = 'fotografia' OR tratamiento IS NOT NULL)
+);
+CREATE INDEX ix_consentimientos_paciente ON consentimientos (paciente_id, tipo);
+
+CREATE TABLE sesiones_foto (
+    id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    paciente_id  INTEGER NOT NULL REFERENCES pacientes (id) ON DELETE RESTRICT,
+    medico_id    INTEGER NOT NULL REFERENCES usuarios (id),
+    nota_id      INTEGER REFERENCES notas_evolucion (id),
+    fecha        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_sesiones_paciente_fecha ON sesiones_foto (paciente_id, fecha);
+
+CREATE TABLE fotografias (
+    id            INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    sesion_id     INTEGER NOT NULL REFERENCES sesiones_foto (id) ON DELETE RESTRICT,
+    angulo        VARCHAR(20) NOT NULL CHECK (angulo IN ('frente', 'perfil_derecho', 'perfil_izquierdo')),
+    ruta_archivo  VARCHAR(255) NOT NULL,
+    creado_en     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (sesion_id, angulo)
+);
+
+CREATE TABLE citas (
+    id                    INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    paciente_id           INTEGER NOT NULL REFERENCES pacientes (id) ON DELETE RESTRICT,
+    medico_id             INTEGER NOT NULL REFERENCES usuarios (id),
+    fecha_hora            TIMESTAMPTZ NOT NULL,
+    tipo                  VARCHAR(20) NOT NULL CHECK (tipo IN ('consulta', 'revaloracion')),
+    estado                VARCHAR(20) NOT NULL DEFAULT 'programada'
+                          CHECK (estado IN ('programada', 'atendida', 'cancelada')),
+    recordatorio_enviado  BOOLEAN NOT NULL DEFAULT FALSE,
+    notas                 TEXT
+);
+CREATE INDEX ix_citas_fecha ON citas (fecha_hora);
+CREATE INDEX ix_citas_paciente ON citas (paciente_id, fecha_hora);
+
+-- Log of who viewed, added or changed what
+CREATE TABLE bitacora (
+    id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    usuario_id   INTEGER NOT NULL REFERENCES usuarios (id),
+    paciente_id  INTEGER REFERENCES pacientes (id) ON DELETE RESTRICT,
+    accion       VARCHAR(20) NOT NULL CHECK (accion IN ('consulta', 'alta', 'modificacion')),
+    tabla        VARCHAR(50) NOT NULL,
+    registro_id  INTEGER,
+    detalle      JSONB,
+    fecha        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_bitacora_paciente_fecha ON bitacora (paciente_id, fecha);

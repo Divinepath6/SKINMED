@@ -1,0 +1,233 @@
+"""Pruebas de la API contra PostgreSQL real (schema.sql + seed.sql en un esquema temporal por prueba).
+Necesita DATABASE_URL, igual que test_schema.py."""
+import base64
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.orm import sessionmaker
+
+from app import storage
+from app.database import DATABASE_URL, get_db
+from app.main import app
+from app.routers import auth as auth_router
+from app.security import hash_password
+
+DB_DIR = Path(__file__).resolve().parent.parent / "db"
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 32).decode()
+JPG = b"\xff\xd8\xff\xe0" + b"0" * 32
+SCHEMA = "skinmed_api_test"
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    engine = create_engine(DATABASE_URL)
+
+    @event.listens_for(engine, "connect")
+    def _search_path(dbapi_conn, _):
+        with dbapi_conn.cursor() as cur:
+            cur.execute(f"SET search_path TO {SCHEMA}")
+
+    with engine.begin() as conn:
+        conn.execute(text(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE; CREATE SCHEMA {SCHEMA}"))
+        for nombre in ("schema.sql", "seed.sql"):
+            conn.exec_driver_sql((DB_DIR / nombre).read_text(encoding="utf-8").replace("%", "%%"))
+        conn.execute(text("UPDATE usuarios SET password_hash = :h"), {"h": hash_password("clave1234")})
+
+    Sesion = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+    def _get_db():
+        db = Sesion()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = _get_db
+    monkeypatch.setattr(storage, "STORAGE_DIR", tmp_path / "storage")
+    monkeypatch.setattr(auth_router, "CODIGO_REGISTRO", None)
+    with TestClient(app, base_url="http://testserver/api") as c:  # las rutas cuelgan de /api
+        yield c
+    app.dependency_overrides.clear()
+    with engine.begin() as conn:
+        conn.execute(text(f"DROP SCHEMA {SCHEMA} CASCADE"))
+    engine.dispose()
+
+
+@pytest.fixture()
+def auth(client):
+    r = client.post("/auth/login", json={"correo": "zaulo.alcaraz@skinmed.test", "contraseña": "clave1234"})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+# ---------- Autenticación y usuarios ----------
+def test_login_y_me(client, auth):
+    r = client.get("/auth/me", headers=auth)
+    assert r.status_code == 200 and r.json()["id"] == 1
+    assert "password_hash" not in r.json()
+
+
+def test_verificar_contrasena(client, auth):
+    assert client.post("/auth/verificar-contrasena", headers=auth, json={"contraseña": "clave1234"}).json() == {"valida": True}
+    assert client.post("/auth/verificar-contrasena", headers=auth, json={"contraseña": "mala"}).status_code == 403
+    assert client.post("/auth/verificar-contrasena", json={"contraseña": "clave1234"}).status_code == 401
+
+
+def test_login_incorrecto_y_sin_token(client):
+    r = client.post("/auth/login", json={"correo": "zaulo.alcaraz@skinmed.test", "contraseña": "mala"})
+    assert r.status_code == 401
+    assert client.get("/pacientes").status_code == 401
+    assert client.get("/pacientes", headers={"Authorization": "Bearer basura"}).status_code == 401
+
+
+def test_registro(client):
+    nuevo = {"nombre": "Dra. Nueva", "correo": "Nueva@Skinmed.test", "contraseña": "otraclave1"}
+    r = client.post("/auth/registro", json=nuevo)
+    assert r.status_code == 201 and r.json()["correo"] == "nueva@skinmed.test"
+    assert client.post("/auth/registro", json=nuevo).status_code == 409
+    assert client.post("/auth/login", json={"correo": "nueva@skinmed.test", "contraseña": "otraclave1"}).status_code == 200
+    assert client.post("/auth/registro", json={**nuevo, "correo": "x@x.test", "contraseña": "corta"}).status_code == 422
+
+
+def test_registro_con_codigo(client, monkeypatch):
+    monkeypatch.setattr(auth_router, "CODIGO_REGISTRO", "secreto")
+    datos = {"nombre": "Dr. X", "correo": "x@skinmed.test", "contraseña": "otraclave1"}
+    assert client.post("/auth/registro", json=datos).status_code == 403
+    assert client.post("/auth/registro", json={**datos, "codigo_registro": "secreto"}).status_code == 201
+
+
+def test_usuarios(client, auth):
+    assert client.get("/usuarios/2", headers=auth).json()["nombre"].startswith("Dra. Laura")
+    assert client.get("/usuarios/99", headers=auth).status_code == 404
+    assert client.patch("/usuarios/2", headers=auth, json={"nombre": "X"}).status_code == 403
+    r = client.patch("/usuarios/1", headers=auth, json={"cedula_profesional": "999"})
+    assert r.status_code == 200 and r.json()["cedula_profesional"] == "999"
+
+
+# ---------- Pacientes ----------
+def test_lista_busqueda_y_proxima_revaloracion(client, auth):
+    todos = client.get("/pacientes", headers=auth).json()
+    assert len(todos) == 5
+    maria = client.get("/pacientes", headers=auth, params={"q": "lópez"}).json()
+    assert [p["folio"] for p in maria] == ["PAC-000001"]
+    assert client.get("/pacientes", headers=auth, params={"q": "PAC-000002"}).json()[0]["proxima_revaloracion"]
+    assert client.get("/pacientes", headers=auth, params={"q": "Torres"}).json()[0]["proxima_revaloracion"]
+    assert client.get("/pacientes", headers=auth, params={"q": "Castro"}).json()[0]["proxima_revaloracion"] is None
+
+
+def test_alta_baja_y_sin_borrado(client, auth):
+    r = client.post("/pacientes", headers=auth, json={"nombre": "Luis", "apellidos": "Pérez", "sexo": "M",
+                                                       "estado_civil": "Casado(a)", "contacto_emergencia": "Ana Pérez · 667 765 4321"})
+    assert r.json()["contacto_emergencia"] == "Ana Pérez · 667 765 4321" and r.json()["estado_civil"] == "Casado(a)"
+    assert r.status_code == 201 and r.json()["folio"] == "PAC-000006"
+    pid = r.json()["id"]
+    assert client.post("/pacientes", headers=auth, json={"nombre": "A", "apellidos": "B", "sexo": "X"}).status_code == 422
+    assert client.patch(f"/pacientes/{pid}", headers=auth, json={"nombre": None}).status_code == 422
+    assert client.patch(f"/pacientes/{pid}", headers=auth, json={"activo": False}).json()["activo"] is False
+    assert pid not in [p["id"] for p in client.get("/pacientes", headers=auth).json()]
+    assert client.post(f"/pacientes/{pid}/notas", headers=auth, json={"evolucion": "x"}).status_code == 409
+    assert client.delete(f"/pacientes/{pid}", headers=auth).status_code == 405
+    assert client.get("/pacientes/999", headers=auth).status_code == 404
+
+
+# ---------- Historia clínica y notas ----------
+def test_historia_clinica(client, auth):
+    assert client.get("/pacientes/1/historia-clinica", headers=auth).json()["medico"]["nombre"].startswith("Dr.")
+    assert client.get("/pacientes/4/historia-clinica", headers=auth).status_code == 404
+    r = client.post("/pacientes/4/historia-clinica", headers=auth, json={"diagnostico": "Acné", "presion_arterial": "110/70", "peso_kg": 58.5})
+    assert r.status_code == 201 and r.json()["peso_kg"] == 58.5
+    assert client.post("/pacientes/4/historia-clinica", headers=auth, json={}).status_code == 409
+    assert client.patch("/pacientes/4/historia-clinica", headers=auth, json={"pronostico": "Bueno"}).json()["pronostico"] == "Bueno"
+    assert client.post("/pacientes/5/historia-clinica", headers=auth, json={"presion_arterial": "alta"}).status_code == 422
+
+
+def test_notas_con_procedimientos_y_correccion(client, auth):
+    cuerpo = {"evolucion": "Aplicación sin complicaciones", "presion_arterial": "115/75",
+              "procedimientos": [{"zona": "Frente", "producto": "Toxina", "cantidad": 20, "unidad": "U"}]}
+    r = client.post("/pacientes/2/notas", headers=auth, json=cuerpo)
+    assert r.status_code == 201
+    nota = r.json()
+    assert nota["medico"]["id"] == 1 and nota["procedimientos"][0]["cantidad"] == 20
+    corr = client.post("/pacientes/2/notas", headers=auth, json={"evolucion": "Corrección", "corrige_nota_id": nota["id"]})
+    assert corr.status_code == 201 and corr.json()["corrige_nota_id"] == nota["id"]
+    # una nota de otro paciente no se puede corregir desde este expediente
+    assert client.post("/pacientes/1/notas", headers=auth, json={"evolucion": "x", "corrige_nota_id": nota["id"]}).status_code == 422
+    assert client.post("/pacientes/2/notas", headers=auth, json={"evolucion": "x", "procedimientos": [{"zona": "a", "producto": "b", "cantidad": 0, "unidad": "U"}]}).status_code == 422
+    assert client.put(f"/notas/{nota['id']}", headers=auth, json=cuerpo).status_code == 405  # las notas no se editan
+    assert len(client.get("/pacientes/2/notas", headers=auth).json()) == 3
+    assert client.get(f"/notas/{nota['id']}", headers=auth).json()["evolucion"] == cuerpo["evolucion"]
+
+
+# ---------- Consentimientos y fotos ----------
+def test_consentimientos(client, auth):
+    base = {"tipo": "tratamiento", "tratamiento": "Peeling", "texto_carta": "Acepto", "firma_base64": "data:image/png;base64," + PNG}
+    r = client.post("/pacientes/4/consentimientos", headers=auth, json=base)
+    assert r.status_code == 201 and r.json()["firma_url"].endswith("/firma")
+    assert client.get(r.json()["firma_url"], headers=auth).content.startswith(b"\x89PNG")
+    assert client.post("/pacientes/4/consentimientos", headers=auth, json={**base, "tratamiento": None}).status_code == 422
+    assert client.post("/pacientes/4/consentimientos", headers=auth, json={**base, "firma_base64": "no-es-base64!!"}).status_code == 422
+    jpg64 = base64.b64encode(JPG).decode()
+    assert client.post("/pacientes/4/consentimientos", headers=auth, json={**base, "firma_base64": jpg64}).status_code == 422
+    assert len(client.get("/pacientes/4/consentimientos", headers=auth).json()) == 1
+
+
+def test_fotos_exigen_consentimiento_y_un_angulo_por_sesion(client, auth):
+    # el paciente 2 solo tiene consentimiento de tratamiento
+    assert client.post("/pacientes/2/sesiones-foto", headers=auth, json={}).status_code == 403
+    client.post("/pacientes/2/consentimientos", headers=auth, json={
+        "tipo": "fotografia", "texto_carta": "Autorizo", "firma_base64": PNG})
+    sesion = client.post("/pacientes/2/sesiones-foto", headers=auth, json={"nota_id": 2})
+    assert sesion.status_code == 201
+    sid = sesion.json()["id"]
+    assert client.post("/pacientes/2/sesiones-foto", headers=auth, json={"nota_id": 1}).status_code == 422  # nota de otro paciente
+
+    subir = lambda angulo, datos=JPG: client.post(f"/sesiones-foto/{sid}/fotografias", headers=auth,
+                                                  data={"angulo": angulo}, files={"archivo": ("f.jpg", datos, "image/jpeg")})
+    r = subir("frente")
+    assert r.status_code == 201 and r.json()["archivo_url"].endswith("/archivo")
+    assert client.get(r.json()["archivo_url"], headers=auth).content == JPG
+    assert subir("frente").status_code == 409
+    assert subir("arriba").status_code == 422
+    assert subir("perfil_derecho", b"esto no es una imagen").status_code == 422
+    galeria = client.get("/pacientes/2/sesiones-foto", headers=auth).json()
+    assert len(galeria) == 1 and len(galeria[0]["fotografias"]) == 1
+
+
+def test_galeria_del_seed_y_archivo_faltante(client, auth):
+    galeria = client.get("/pacientes/1/sesiones-foto", headers=auth).json()
+    assert len(galeria) == 2 and len(galeria[0]["fotografias"]) == 3
+    # el seed apunta a rutas que no existen en disco
+    assert client.get(f"/fotografias/{galeria[0]['fotografias'][0]['id']}/archivo", headers=auth).status_code == 404
+
+
+# ---------- Citas y bitácora ----------
+def test_citas(client, auth):
+    assert len(client.get("/citas", headers=auth).json()) == 6
+    assert len(client.get("/citas", headers=auth, params={"estado": "cancelada"}).json()) == 1
+    r = client.post("/citas", headers=auth, json={"paciente_id": 4, "fecha_hora": "2027-01-15T10:30:00", "tipo": "revaloracion"})
+    assert r.status_code == 201 and r.json()["medico_id"] == 1 and r.json()["fecha_hora"].startswith("2027-01-15T17:30:00")  # 10:30 de Sinaloa = 17:30 UTC
+    cid = r.json()["id"]
+    assert client.get("/pacientes", headers=auth, params={"q": "Castro"}).json()[0]["proxima_revaloracion"]
+    assert client.patch(f"/citas/{cid}", headers=auth, json={"estado": "cancelada"}).json()["estado"] == "cancelada"
+    assert client.patch(f"/citas/{cid}", headers=auth, json={"estado": "perdida"}).status_code == 422
+    assert client.post("/citas", headers=auth, json={"paciente_id": 4, "fecha_hora": "2027-01-15T10:30:00", "tipo": "otra"}).status_code == 422
+    assert client.post("/citas", headers=auth, json={"paciente_id": 4, "fecha_hora": "2027-01-15T10:30:00", "tipo": "consulta", "medico_id": 99}).status_code == 422
+    assert client.patch("/citas/999", headers=auth, json={"notas": "x"}).status_code == 404
+
+
+def test_bitacora_registra_consultas_y_cambios(client, auth):
+    antes = len(client.get("/bitacora", headers=auth).json())
+    assert antes == 5  # las del seed
+    client.get("/pacientes/3", headers=auth)
+    client.patch("/pacientes/3", headers=auth, json={"telefono": "6670000000"})
+    filas = client.get("/bitacora", headers=auth, params={"paciente_id": 3}).json()
+    acciones = [(f["accion"], f["tabla"]) for f in filas[:2]]
+    assert ("modificacion", "pacientes") in acciones and ("consulta", "pacientes") in acciones
+    assert [f for f in filas if f["detalle"] == {"campos": ["telefono"]}]  # guarda qué campo, no el valor
+    assert client.get("/bitacora", headers=auth, params={"accion": "inventada"}).status_code == 422
+
+
+def test_salud(client):
+    assert client.get("/salud").json() == {"estado": "ok"}

@@ -1,0 +1,158 @@
+# SKINMED: Diagrama entidad-relación
+
+```mermaid
+erDiagram
+    usuarios ||--o{ historias_clinicas : elabora
+    usuarios ||--o{ notas_evolucion : escribe
+    usuarios ||--o{ consentimientos : recaba
+    usuarios ||--o{ sesiones_foto : toma
+    usuarios ||--o{ citas : atiende
+    usuarios ||--o{ bitacora : genera
+
+    pacientes ||--o| historias_clinicas : tiene
+    pacientes ||--o{ notas_evolucion : tiene
+    pacientes ||--o{ consentimientos : firma
+    pacientes ||--o{ sesiones_foto : tiene
+    pacientes ||--o{ citas : agenda
+    pacientes ||--o{ bitacora : "registra cambios de"
+
+    notas_evolucion ||--o{ procedimientos : incluye
+    notas_evolucion |o--o{ notas_evolucion : corrige
+    notas_evolucion |o--o{ sesiones_foto : documenta
+    sesiones_foto ||--|{ fotografias : contiene
+
+    usuarios {
+        int id PK
+        varchar nombre
+        varchar correo UK
+        varchar password_hash
+        varchar cedula_profesional
+        bool activo
+        timestamptz creado_en
+    }
+    pacientes {
+        int id PK
+        varchar folio UK "PAC-000001 automático"
+        timestamptz fecha_registro
+        varchar nombre
+        varchar apellidos
+        date fecha_nacimiento
+        char sexo "F M O"
+        varchar telefono
+        varchar correo
+        text domicilio
+        varchar ocupacion
+        varchar estado_civil
+        varchar contacto_emergencia
+        text alergias
+        bool activo
+    }
+    historias_clinicas {
+        int id PK
+        int paciente_id FK,UK
+        int medico_id FK
+        timestamptz fecha
+        text antecedentes_heredofamiliares
+        text antecedentes_patologicos
+        text antecedentes_no_patologicos
+        text antecedentes_gineco_obstetricos
+        text padecimiento_actual
+        numeric peso_kg
+        numeric talla_cm
+        varchar presion_arterial
+        smallint frecuencia_cardiaca
+        smallint frecuencia_respiratoria
+        numeric temperatura_c
+        text exploracion_fisica
+        text diagnostico
+        text plan_tratamiento
+        text pronostico
+    }
+    notas_evolucion {
+        int id PK
+        int paciente_id FK
+        int medico_id FK
+        timestamptz fecha
+        text evolucion
+        varchar presion_arterial
+        smallint frecuencia_cardiaca
+        numeric temperatura_c
+        numeric peso_kg
+        text diagnostico
+        text plan
+        int corrige_nota_id FK
+    }
+    procedimientos {
+        int id PK
+        int nota_id FK
+        varchar zona
+        varchar producto
+        numeric cantidad
+        varchar unidad
+        text observaciones
+    }
+    consentimientos {
+        int id PK
+        int paciente_id FK
+        int medico_id FK
+        varchar tipo "tratamiento fotografia"
+        varchar tratamiento
+        text texto_carta
+        varchar firma_ruta
+        timestamptz fecha_firma
+    }
+    sesiones_foto {
+        int id PK
+        int paciente_id FK
+        int medico_id FK
+        int nota_id FK
+        timestamptz fecha
+    }
+    fotografias {
+        int id PK
+        int sesion_id FK
+        varchar angulo "frente perfil_derecho perfil_izquierdo"
+        varchar ruta_archivo
+        timestamptz creado_en
+    }
+    citas {
+        int id PK
+        int paciente_id FK
+        int medico_id FK
+        timestamptz fecha_hora
+        varchar tipo "consulta revaloracion"
+        varchar estado "programada atendida cancelada"
+        bool recordatorio_enviado
+        text notas
+    }
+    bitacora {
+        bigint id PK
+        int usuario_id FK
+        int paciente_id FK
+        varchar accion "consulta alta modificacion"
+        varchar tabla
+        int registro_id
+        jsonb detalle
+        timestamptz fecha
+    }
+```
+
+## Tablas y pantallas
+
+| Tabla | Para qué sirve | Pantallas |
+|---|---|---|
+| usuarios | Médicos que entran al sistema; su nombre y cédula se imprimen en cada nota | Inicio de sesión, Registro, Perfil del médico, Salida del modo captura |
+| pacientes | Datos generales; folio y fecha se generan solos | Alta de paciente, Lista de pacientes, Ficha del paciente por pasos |
+| historias_clinicas | Apartados de la NOM-004 (una por paciente) | Historia clínica |
+| notas_evolucion | Cada consulta. No se editan: una corrección es una nota nueva con `corrige_nota_id` | Nueva consulta, Vista del expediente |
+| procedimientos | Varios por nota: zona, producto, cantidad | Nueva consulta y procedimientos |
+| consentimientos | Cartas firmadas. `tipo='fotografia'` es la autorización de fotos | Consentimiento informado, Autorización de fotografías, Consentimientos firmados |
+| sesiones_foto / fotografias | Una sesión por fecha con hasta 3 ángulos (uno de cada uno) | Captura de fotografías, Galería, Comparación antes y después |
+| citas | Citas y revaloraciones | Agenda, "próxima revaloración" en Lista de pacientes |
+| bitacora | Quién consultó, agregó o modificó qué | Bitácora de cambios |
+
+## Reglas
+- No se borran pacientes ni su expediente (`ON DELETE RESTRICT`; NOM-004 exige conservarlo). Para darlos de baja se usa `activo = false`.
+- Las firmas y fotos se guardan como archivos; la base de datos solo guarda la ruta.
+- La captura de fotos se bloquea si el paciente no tiene un consentimiento con `tipo='fotografia'`.
+- Próxima revaloración: `SELECT min(fecha_hora) FROM citas WHERE paciente_id = ? AND tipo = 'revaloracion' AND estado = 'programada' AND fecha_hora > now()`.

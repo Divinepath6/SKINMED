@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function send(path: string, options: RequestInit = {}): Promise<Response> {
   const token = localStorage.getItem('token')
   const isForm = options.body instanceof FormData
   const res = await fetch(`${BASE_URL}${path}`, {
@@ -25,6 +25,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const text = await res.text()
     throw new ApiError(res.status, text || res.statusText)
   }
+  return res
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await send(path, options)
   return res.status === 204 ? (undefined as T) : res.json()
 }
 
@@ -38,4 +43,6 @@ export const api = {
   put: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  /** Archivos protegidos (fotos, firmas): se descargan con el token y se muestran con URL.createObjectURL. */
+  blob: async (path: string) => (await send(path)).blob(),
 }

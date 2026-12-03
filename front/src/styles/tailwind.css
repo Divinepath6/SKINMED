@@ -1,0 +1,44 @@
+/* Tailwind CSS 4 + componentes estilo shadcn/ui. Las utilidades (bg-azul-600, text-gris-700, rounded-md…)
+   salen de las variables de styles/tokens.css, así que no se escriben colores sueltos. */
+@import 'tailwindcss';
+
+@theme inline {
+  --color-gris-900: var(--gris-900);
+  --color-gris-700: var(--gris-700);
+  --color-gris-500: var(--gris-500);
+  --color-gris-300: var(--gris-300);
+  --color-gris-100: var(--gris-100);
+  --color-gris-50: var(--gris-50);
+  --color-azul-700: var(--azul-700);
+  --color-azul-600: var(--azul-600);
+  --color-azul-300: var(--azul-300);
+  --color-azul-100: var(--azul-100);
+  --color-azul-50: var(--azul-50);
+  --color-rosa-700: var(--rosa-700);
+  --color-rosa-500: var(--rosa-500);
+  --color-rosa-300: var(--rosa-300);
+  --color-rosa-100: var(--rosa-100);
+  --color-rosa-50: var(--rosa-50);
+  --color-blanco: var(--blanco);
+  --color-exito: var(--exito);
+  --color-exito-bg: var(--exito-fondo);
+  --color-aviso: var(--aviso);
+  --color-aviso-bg: var(--aviso-fondo);
+  --color-error: var(--error);
+  --color-error-bg: var(--error-fondo);
+
+  --font-display: var(--fuente-titulo);
+  --font-sans: var(--fuente-texto);
+  --font-mono: var(--fuente-dato);
+
+  --radius-sm: var(--radio-sm);
+  --radius-md: var(--radio-md);
+  --radius-lg: var(--radio-lg);
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--azul-600);
+    outline-offset: 2px;
+  }
+}

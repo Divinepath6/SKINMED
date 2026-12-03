@@ -11,7 +11,16 @@ npm run dev      # http://localhost:5173 (también accesible desde la tablet en 
 npm run build    # revisa tipos y genera la versión de producción
 ```
 
-`VITE_API_URL` en `.env` apunta al backend (por defecto `http://localhost:3000/api`).
+`VITE_API_URL` en `.env` apunta al backend (por defecto `http://localhost:3000/api`). Para usar datos de prueba sin backend (pantallas del expediente), pon `VITE_USAR_MOCK=true` en `front/.env` y reinicia `npm run dev`; funciona igual en Windows (PowerShell/cmd), macOS y Linux.
+
+### Datos de prueba de fotos
+
+Con `VITE_USAR_MOCK=true`, el paciente 142 tiene 3 sesiones de fotos (imágenes de relleno, no son fotos reales). Para ver los otros estados, agrega a la URL:
+
+- `/pacientes/142/fotos?escenario=vacio`: paciente sin fotos (estado vacío).
+- `/pacientes/142/fotos/captura?escenario=sin-autorizacion`: captura bloqueada porque falta la autorización.
+
+La cámara del navegador solo funciona en `localhost` o con HTTPS. Desde la tablet por IP local (`http://192.168…`) se usa el botón de la cámara, que abre la app de cámara del sistema.
 
 ## Estructura
 
@@ -32,6 +41,8 @@ docs/
 - Los colores, espacios y radios salen de `styles/tokens.css`, que copia las variables de Figma. No se escriben colores sueltos en el código.
 - Las llamadas al backend se hacen con `lib/api.ts`, no con `fetch` directo.
 - Se diseña primero para tablet (1024×768 horizontal y 768×1024 vertical).
+- Estilos con Tailwind CSS 4: las clases (`bg-azul-600`, `text-gris-700`, `rounded-md`…) vienen de `styles/tokens.css` vía `styles/tailwind.css`.
+- Componentes base estilo shadcn/ui en `components/ui/` (Button, Card, Badge, Input, Textarea, Field, Segmented, Callout).
 
 ## Pantallas por módulo
 
