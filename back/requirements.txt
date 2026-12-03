@@ -9,3 +9,4 @@ bcrypt
 tzdata
 pytest
 httpx
+alembic

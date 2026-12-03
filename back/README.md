@@ -17,14 +17,12 @@ FastAPI + PostgreSQL + SQLAlchemy 2.0. Base de datos: Gustavo Zavala, Eduardo Pe
 
 ## Ponerlo a funcionar
 ```bash
-createdb -U postgres skinmed
-psql -U postgres -d skinmed -f db/schema.sql
-psql -U postgres -d skinmed -f db/seed.sql
-
 pip install -r requirements.txt
 # PowerShell: copia .env.example a .env y configura DATABASE_URL con tu URL de Neon.
 Copy-Item .env.example .env
 set SECRET_KEY=una-clave-larga-y-aleatoria
+alembic upgrade head                # crea las tablas en la base de DATABASE_URL
+# opcional, solo desarrollo: datos de prueba con  psql "<tu URL>" -f db/seed.sql
 python -m app.seed_passwords        # solo desarrollo: contraseña skinmed123 para los usuarios del seed
 python -m uvicorn app.main:app --reload
 ```
@@ -55,4 +53,4 @@ Crean y borran sus propios esquemas (`skinmed_test`, `skinmed_api_test`); no toc
 - No hay límite de intentos de login ni recuperación de contraseña.
 - `storage/` debe respaldarse junto con la base de datos (ahí viven firmas y fotos).
 
-Si cambias una tabla, cambia `schema.sql` **y** `models.py`. Las pruebas fallan si un modelo tiene una columna que no existe en el SQL.
+Si cambias una tabla, cambia `schema.sql` **y** `models.py`, y crea una migración nueva (`alembic revision -m "descripción"`). No edites `migrations/versions/0001_*`. Las pruebas fallan si un modelo tiene una columna que no existe en el SQL.
