@@ -12,7 +12,7 @@ import { PacienteHeader } from '@/features/expediente/componentes/PacienteHeader
 import { useAsync } from '@/lib/useAsync'
 import { cn, formatFecha, formatHora } from '@/lib/utils'
 import { consentimientosApi, USA_MOCK } from './api'
-import { CARTAS } from './cartas'
+import { CARTAS, TEXTO_PENDIENTE, textoDeCarta } from './cartas'
 import type { CartaDetalle, CartaFirmada, Tratamiento } from './tipos'
 
 /** Una etiqueta "Firmada" no basta: una autorización firmada puede ser un "No". */
@@ -61,11 +61,16 @@ function FirmarEnTablet({ pacienteId }: { pacienteId: number }) {
           value={tratamiento}
           onChange={(e) => setTratamiento(e.target.value as Tratamiento)}
         >
-          {Object.entries(CARTAS).map(([clave, c]) => (
-            <option key={clave} value={clave}>
-              {c.procedimiento}
-            </option>
-          ))}
+          {Object.entries(CARTAS).map(([clave, c]) => {
+            // Con el servidor real no se firma una carta sin texto aprobado; en datos de prueba sí se puede ver.
+            const pendiente = !USA_MOCK && textoDeCarta(c).includes(TEXTO_PENDIENTE)
+            return (
+              <option key={clave} value={clave} disabled={pendiente}>
+                {c.procedimiento}
+                {pendiente && ' · pendiente de aprobar'}
+              </option>
+            )
+          })}
         </select>
       </label>
       <Button

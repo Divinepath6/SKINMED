@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Callout } from '@/components/ui/callout'
 import { Cargando, ErrorCarga } from '@/features/expediente/componentes/Estados'
 import { expedienteApi } from '@/features/expediente/api'
 import { useAsync } from '@/lib/useAsync'
@@ -19,8 +20,7 @@ export function ConsentimientoFirmaPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const pedido = params.get('tratamiento')
-  const tratamiento: Tratamiento = esTratamiento(pedido) ? pedido : 'botox'
-  const carta = CARTAS[tratamiento]
+  const tratamiento: Tratamiento | null = esTratamiento(pedido) ? pedido : null
 
   const datos = useAsync(() => Promise.all([expedienteApi.paciente(id), expedienteApi.medicoActual()]), [id])
   const [leida, setLeida] = useState(false)
@@ -29,6 +29,20 @@ export function ConsentimientoFirmaPage() {
   const [mensaje, setMensaje] = useState('')
   const dudas = useRef<HTMLDialogElement>(null)
   const enviando = useRef(false)
+
+  // Nunca se cae en otra carta por omisión: el paciente firmaría algo que el médico no eligió.
+  if (tratamiento === null) {
+    return (
+      <PantallaPaciente paso="Consentimiento" acciones={null}>
+        <div className="col-span-full">
+          <Callout tipo="aviso" titulo="Carta no encontrada" className="border-error bg-error-bg">
+            Avisa a tu médico.
+          </Callout>
+        </div>
+      </PantallaPaciente>
+    )
+  }
+  const carta = CARTAS[tratamiento]
 
   if (datos.status === 'loading') return <Cargando texto="Cargando tu carta…" />
   if (datos.status === 'error') return <ErrorCarga error={datos.error} onReintentar={datos.recargar} />

@@ -42,10 +42,9 @@ export const consentimientosApi = {
   guardar: async (pacienteId: number, datos: FirmaInput): Promise<unknown> => {
     if (USA_MOCK) return mock.guardar(datos)
     // Seguridad (issue #6): el backend ignora la respuesta y cualquier registro de fotografía permite
-    // tomar fotos. Un "No" jamás se envía mientras no exista ese campo.
-    if (datos.tipo === 'fotografia' && datos.respuesta === 'rechaza') {
-      throw new Error('El sistema todavía no puede registrar un "No". Avisa a tu médico.')
-    }
+    // tomar fotos. Un "No" jamás se envía mientras no exista ese campo: sin registro no hay permiso,
+    // así que se termina el flujo sin error y sin enviar nada.
+    if (datos.tipo === 'fotografia' && datos.respuesta === 'rechaza') return null
     // No se registra como firmada una carta que todavía no tiene texto.
     if (datos.texto_carta.includes(TEXTO_PENDIENTE)) {
       throw new Error('Esta carta todavía no tiene un texto aprobado. Avisa a tu médico.')
